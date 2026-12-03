@@ -612,6 +612,9 @@ const COUNTDOWN_COPY = {
   // Operator, 2026-10-19: "Submit for a report and a chance to be featured in the Makin' It HOT 100."
   lead: ['Submit for a report and a chance', 'to be featured in the'],
   prize: ['HOT 100', 'Makin’ It Magazine'],
+  // The Submit Music slide (kind 'ad', 2026-12-02): "Submit your music for review", last word green.
+  adAsk: ['Submit your', 'music for', 'review'],
+  adPoints: ['Rated by the Makin’ It A&R Team', 'Every artist gets a Track Report', 'Make the Daily Countdown'],
 };
 const CD_INFO_BOTTOM = 1086;
 // Satori draws a CSS radial gradient with a visible box edge, so the #1 glow is an SVG.
@@ -750,6 +753,22 @@ function elementCountdownSlide(d) {
     ]));
     kids.push(field(360));
     kids.push(text({ position: 'absolute', left: 80, bottom: 80, fontFamily: MONO, fontWeight: 700, fontSize: 44, color: RECAP.bg, ...NOWRAP }, SUBMIT_URL));
+  } else if (kind === 'ad') {
+    // The closing slide since 2026-12-02 (operator approved public/brand/daily-results/post.html
+    // ?slide=ad): it replaces the A&R Team slide and the retired $1,000 tournament slide. Satori has
+    // no inline runs, so the ask is laid as its three lines with the last word green.
+    kids.push(...countdownMast(d));
+    kids.push(col({ position: 'absolute', left: 76, top: 250 }, COUNTDOWN_COPY.adAsk.map((w, i, a) =>
+      text(RES_DISPLAY(128, i === a.length - 1 ? RECAP.green : RECAP.fg, { lineHeight: 0.88, letterSpacing: -6, textTransform: 'uppercase' }), w))));
+    kids.push(col({ position: 'absolute', left: 80, top: 690 }, COUNTDOWN_COPY.adPoints.map(p => row({ marginBottom: 26 }, [
+      h({ width: 22, height: 40, background: RECAP.green, borderRadius: 4, transform: `skewX(${SKEW}deg)`, marginRight: 26, flexShrink: 0 }, ''),
+      text({ fontFamily: DISPLAY, fontWeight: 800, fontSize: 40, lineHeight: 1.1, letterSpacing: -1, color: RECAP.fg, ...NOWRAP }, p),
+    ]))));
+    kids.push(field(500));
+    kids.push(col({ position: 'absolute', left: 80, bottom: 80 }, [
+      text(RES_DISPLAY(64, RECAP.bg, { textTransform: 'uppercase' }), COUNTDOWN_COPY.submit),
+      text({ fontFamily: MONO, fontWeight: 700, fontSize: 38, color: RECAP.bg, marginTop: 14, ...NOWRAP }, SUBMIT_URL),
+    ]));
   } else if (kind === 'group') {
     const rows0 = (d.rows || []).slice().sort((a, b) => b.rank - a.rank);
     const lo = d.lo || (rows0[0] || {}).rank || 1, hi = d.hi || (rows0[rows0.length - 1] || {}).rank || lo;
@@ -813,6 +832,59 @@ function elementCountdownSlide(d) {
     // The submit strip — under the record, never over it.
     kids.push(...countdownStrip());
   }
+  return h({ position: 'relative', display: 'flex', width: COUNTDOWN_SIZE[0], height: COUNTDOWN_SIZE[1], background: RECAP.bg, overflow: 'hidden' }, kids);
+}
+
+// ============ The Top A&R post — one 'topArPost' element, 1080×1350 (2026-12-02) ============
+// Replaces the Top 8 A&Rs carousel: the day's #1 A&R only, PLACEMENT ONLY (no points, no grade).
+// Built to the operator-approved mockup public/brand/daily-results/post.html?slide=topar:
+// TOP in gold over A&R in white (no "of the Day" — the gold drop/date bar says it), the profile
+// photo on the right behind the 13° edge, name + @handle · city, and the join ask in the
+// operator's words on the green field. No photo = their initial on the panel.
+//   { date: '#82 · 12.04.26', name, handle: '@x' | '', city, photo: data URI | null }
+const TOPAR_COPY = { ask: 'Got a good ear for music?', prove: 'Prove it. Apply for the A&R Team' };
+function elementTopArPost(d) {
+  const kids = [];
+  const half = Math.round(500 * TAN13);   // the skew shifts the 1000px-tall frame's ends ±half about its centre
+  // The photo frame: skewed so its left edge leans at 13° (bottom-left at x 440), the image
+  // counter-skewed inside it so the face stays upright.
+  kids.push(h({ position: 'absolute', left: 440 + half, top: 0, width: 760, height: 1000, overflow: 'hidden', background: RECAP.panel,
+    transform: `skewX(${SKEW}deg)`, display: 'flex' }, d.photo
+    ? [{ type: 'img', props: { src: d.photo, style: { position: 'absolute', left: -half - 20, top: 0, width: 1000, height: 1000, objectFit: 'cover', objectPosition: 'center top', transform: `skewX(${-SKEW}deg)` } } }]
+    : [text({ position: 'absolute', left: 0, top: 0, width: 560, height: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontFamily: DISPLAY, fontWeight: 900, fontSize: 300, color: RECAP.line, transform: `skewX(${-SKEW}deg)` },
+        (String(d.name || 'A').trim()[0] || 'A').toUpperCase())]));
+  kids.push(h({ position: 'absolute', left: 440, top: 0, width: 640, height: 1000, backgroundImage: 'linear-gradient(180deg, rgba(14,12,26,0) 55%, rgba(14,12,26,0.85) 100%)' }, ''));
+  kids.push(h({ position: 'absolute', left: 80, top: 80, display: 'flex' }, [{ type: 'img', props: { src: logoDataUri(), style: { height: 34 } } }]));
+  kids.push(col({ position: 'absolute', left: 80, top: 250 }, [
+    text(RES_DISPLAY(150, RESULTS_GOLD, { lineHeight: 0.86, letterSpacing: -7, textTransform: 'uppercase' }), 'Top'),
+    text(RES_DISPLAY(150, RECAP.fg, { lineHeight: 0.86, letterSpacing: -7, textTransform: 'uppercase' }), 'A&R'),
+  ]));
+  kids.push(h({ position: 'absolute', left: 84, top: 540, display: 'flex', background: RESULTS_GOLD, borderRadius: 6, transform: `skewX(${SKEW}deg)`,
+    paddingLeft: 28, paddingRight: 28, paddingTop: 14, paddingBottom: 14 }, [
+    text({ fontFamily: MONO, fontWeight: 700, fontSize: 40, lineHeight: 1, color: RECAP.bg, transform: `skewX(${-SKEW}deg)`, ...NOWRAP }, dropDateLabel(d.date)),
+  ]));
+  // The name in caps, at most two lines: steps down with the length (Archivo 900 caps ~0.62em).
+  const name = clip(String(d.name || 'A&R').toUpperCase(), 44);
+  let fs = 60;
+  for (const s of [96, 92, 88, 84, 80, 76, 72, 68, 64, 60]) {
+    const longest = Math.max(...name.split(/\s+/).map(w => w.length));
+    if (name.length * s * 0.62 <= 920 * 2 && longest * s * 0.62 <= 920) { fs = s; break; }
+  }
+  const meta = [d.handle || '', String(d.city || '').trim()].filter(Boolean).join(' · ');
+  kids.push(col({ position: 'absolute', left: 80, top: 650, width: 920 }, [
+    text({ fontFamily: DISPLAY, fontWeight: 900, fontSize: fs, lineHeight: 0.92, letterSpacing: -Math.round(fs * 0.045), color: RECAP.fg, width: 920 }, name),
+    ...(meta ? [row({ marginTop: 18 }, [
+      ...(d.handle ? [text({ fontFamily: MONO, fontWeight: 700, fontSize: 34, color: RECAP.fg, ...NOWRAP }, clip(d.handle, 32))] : []),
+      ...(d.city ? [text({ fontFamily: MONO, fontWeight: 700, fontSize: 34, color: RECAP.dim, ...NOWRAP }, (d.handle ? '\u00A0· ' : '') + clip(d.city, 26))] : []),
+    ])] : []),
+  ]));
+  kids.push(resultsField(540, 249));
+  kids.push(col({ position: 'absolute', left: 80, bottom: 72 }, [
+    text(RES_DISPLAY(56, RECAP.bg, { textTransform: 'uppercase' }), TOPAR_COPY.ask),
+    text({ fontFamily: DISPLAY, fontWeight: 800, fontSize: 42, lineHeight: 1.1, letterSpacing: -1, color: RECAP.bg, marginTop: 14, ...NOWRAP }, TOPAR_COPY.prove),
+    text({ fontFamily: MONO, fontWeight: 700, fontSize: 38, color: RECAP.bg, marginTop: 12, ...NOWRAP }, JOIN_URL),
+  ]));
   return h({ position: 'relative', display: 'flex', width: COUNTDOWN_SIZE[0], height: COUNTDOWN_SIZE[1], background: RECAP.bg, overflow: 'hidden' }, kids);
 }
 
@@ -1757,6 +1829,7 @@ function element(type, data = {}) {
   if (type === 'gradeStats') return elementGradeStats(data, false);
   if (type === 'gradeStatsStory') return elementGradeStats(data, true);
   if (type === 'countdownSlide') return elementCountdownSlide(data);
+  if (type === 'topArPost') return elementTopArPost(data);
   if (type === 'winnerPost') return elementWinnerPost(data);
   if (type === 'tournamentFeed') return elementTournamentPortrait(data, false);
   if (type === 'tournamentStory') return elementTournamentPortrait(data, true);
@@ -1773,6 +1846,7 @@ let _satori = null, _Resvg = null;
 function sizeOf(type) {
   if (type === 'resultsSlide') return RESULTS_SIZE;
   if (type === 'countdownSlide') return COUNTDOWN_SIZE;
+  if (type === 'topArPost') return COUNTDOWN_SIZE;
   if (type === 'chartSlide') return CHART_SIZE;
   if (type === 'winnerPost') return WINNER_SIZE;
   if (type === 'trackPage') return TRACK_SIZE;
@@ -1792,4 +1866,4 @@ async function renderPng(type, data, outWidth) {
   return png;
 }
 
-module.exports = { CD_GROUP_MAX, renderPng, element, sizeOf, GRADE_SIZES, GRADE_COPY, W, H, CHART_BANDS, CHART_SCALE_MAX, SUBMIT_URL, JOIN_URL, RESULTS_PER_SLIDE, COUNTDOWN_SIZE, COUNTDOWN_COPY, CHART_SIZE, CHART_COPY, TRACK_SIZE, TRACK_TAG, WINNER_SIZE, TOURNAMENT_SIZES };
+module.exports = { CD_GROUP_MAX, TOPAR_COPY, renderPng, element, sizeOf, GRADE_SIZES, GRADE_COPY, W, H, CHART_BANDS, CHART_SCALE_MAX, SUBMIT_URL, JOIN_URL, RESULTS_PER_SLIDE, COUNTDOWN_SIZE, COUNTDOWN_COPY, CHART_SIZE, CHART_COPY, TRACK_SIZE, TRACK_TAG, WINNER_SIZE, TOURNAMENT_SIZES };
