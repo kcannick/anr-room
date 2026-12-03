@@ -75,41 +75,45 @@ Every artist gets a Track Report from the A&amp;R Team. Comment #REVIEW to submi
 </div>
 </div>
 
-<h2>2 · Story video · 60 seconds</h2>
-<p>The top 8 counted down over 60 seconds of the #1 record’s own MP3 from the review site. If #1 has no MP3, #2’s is used, then #3’s, and the Now Playing bar names whichever record is playing. Rendered on mim-dev (frames + ffmpeg), posted to the story through SocialBee. Everything that must be read sits between Instagram’s top and bottom bars.</p>
+<h2>2 · Story video · 60 seconds · one graphic</h2>
+<p>One screen the whole time. Eight empty slots; the records fill them in A–Z order, so nobody can read the rank off the order. The full list is up by 0:17. Then the ranks appear on the A–Z list, #8 first and #1 last. Then the list re-sorts by rank and #1 grows. Each row reads <b style="color:var(--ink)">“Song Title” by @username #4</b> (no Instagram = the artist’s name, no @). Audio: 60s of the #1 record’s MP3; if #1 has none, #2’s, then #3’s…</p>
 <div class="split">
 <div style="flex:0 0 auto">
   <div class="frame big916"><iframe id="player" src="brand/daily-results/story.html?play=1"></iframe></div>
   <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-    <button onclick="player.src='brand/daily-results/story.html?play=1'">Play: #1’s song</button>
-    <button class="alt" onclick="player.src='brand/daily-results/story.html?play=1&song=2'">Play: fallback to #2</button>
+    <button onclick="player.src='brand/daily-results/story.html?play=1'">Play from 0:00</button>
+    <button class="alt" onclick="player.src='brand/daily-results/story.html?play=1&song=2'">Fallback: #2’s song</button>
   </div>
   <div class="cap">No audio in the mockup.</div>
 </div>
 <div>
   <div class="k">Timeline</div>
   <ul class="tl">
-    <li><span>0–4s</span>Open: Daily Countdown · Drop # · date · Top 8</li>
-    <li><span>4–24s</span>#8 → #4, 4 seconds each; the ladder lights up as it climbs</li>
-    <li><span>24–31s</span>#3</li>
-    <li><span>31–38s</span>#2</li>
-    <li><span>38–54s</span>#1 in gold, Top Track of the Day</li>
-    <li><span>54–60s</span>Submit your music for review · makinitmag.com/review</li>
+    <li><span>0–2.5s</span>Daily Countdown · Drop # · date · 8 empty slots</li>
+    <li><span>2.5–17s</span>Records fill the slots A–Z, one every 2 seconds (slide in from the right)</li>
+    <li><span>17–20s</span>Hold: the full list, A–Z, no ranks</li>
+    <li><span>20–33s</span>Ranks pop in on the A–Z list: #8, #7 … #2, one every 2 seconds, row edge flashes green</li>
+    <li><span>34.5s</span>#1 pops in gold (a beat longer before it)</li>
+    <li><span>37–40s</span>The list re-sorts into rank order, #1 to the top</li>
+    <li><span>40.5–54s</span>#1 grows, gold edge, “Top Track of the Day”; #2–#8 stay below</li>
+    <li><span>54–60s</span>#2–#8 leave; Submit your music for review · makinitmag.com/review</li>
   </ul>
   <div class="meta">
-    <div>Audio</div><div>#1’s MP3 → #2’s → … → #8’s; no MP3 on any of them = story goes out without sound and you get a text</div>
     <div>Which 60s</div><div class="open">open: loudest, busiest 60s (recommended) or always 0:30–1:30</div>
     <div>Posts</div><div>with the carousel, 6:00 AM ET</div>
-    <div>Not possible</div><div>link sticker, mention sticker or Instagram music through the API, so the URL is printed on the last frame</div>
+    <div>Not possible</div><div>link or mention stickers through the API, so the URL is printed on the last frame</div>
   </div>
 </div>
 </div>
+<div class="k" style="margin-top:18px">Storyboard</div>
 <div class="row">
-  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=2"></iframe></div><div class="cap"><b>0:02</b> open</div></div>
-  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=6"></iframe></div><div class="cap"><b>0:06</b> #8</div></div>
-  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=26"></iframe></div><div class="cap"><b>0:26</b> #3</div></div>
-  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=45"></iframe></div><div class="cap"><b>0:45</b> #1</div></div>
-  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=45&song=2"></iframe></div><div class="cap"><b>0:45</b> #1, playing #2’s song</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=1"></iframe></div><div class="cap"><b>0:01</b> 8 empty slots</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=7"></iframe></div><div class="cap"><b>0:07</b> filling A–Z</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=18.5"></iframe></div><div class="cap"><b>0:18</b> full list, A–Z</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=26.5"></iframe></div><div class="cap"><b>0:26</b> #8–#5 revealed</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=35.5"></iframe></div><div class="cap"><b>0:35</b> all ranks, still A–Z</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=38.5"></iframe></div><div class="cap"><b>0:38</b> re-sorting</div></div>
+  <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=45"></iframe></div><div class="cap"><b>0:45</b> #1 emphasised</div></div>
   <div class="card"><div class="frame p916"><iframe src="brand/daily-results/story.html?t=57"></iframe></div><div class="cap"><b>0:57</b> close</div></div>
 </div>
 

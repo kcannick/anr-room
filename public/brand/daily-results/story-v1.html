@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<!--
+  Daily Countdown STORY VIDEO (mockup / storyboard, 2026-12-02). 1080x1920, 60 seconds, the top 8
+  counted down over 60s of the #1 record's own MP3 (the review site's play_url). If #1 has no MP3,
+  #2's, then #3's… and the Now Playing bar names whichever record is playing.
+
+    ?t=12.5        freeze on that second (the storyboard frames)
+    ?play=1        play the 60s on a loop (no audio in the mockup)
+    &song=2        the fallback case: the audio is #2's record
+
+  Timeline (seconds):
+    0–4    open: DAILY COUNTDOWN · Drop #82 · 12.04.26 · "Top 8"
+    4–24   #8 → #4, 4s each
+    24–31  #3
+    31–38  #2
+    38–54  #1, gold, TOP TRACK OF THE DAY — the song's hook is under this part
+    54–60  Submit free · makinitmag.com/review
+
+  Instagram covers the top ~250px and the bottom ~340px of a story: everything that must be read sits
+  between y 250 and 1580. Rank only — no score, average or vote count.
+  The final video is rendered on mim-dev (frames → ffmpeg + the 60s audio cut). This page is the look.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Daily Countdown story</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Space+Mono:wght@400;700&display=block" rel="stylesheet">
+<style>
+:root{ --ground:#0E0C1A; --panel:#171328; --line:#2E2750; --ink:#EAE9F2; --dim:#9793B4; --green:#4BB749; --gold:#F5C518; }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ground)}
+#c{position:relative;width:1080px;height:1920px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:'Archivo',system-ui,sans-serif}
+.mono{font-family:'Space Mono',monospace;font-weight:700}
+.logo{position:absolute;left:80px;top:280px;height:34px}
+.date{position:absolute;right:80px;top:278px;font-family:'Space Mono',monospace;font-weight:700;font-size:32px;color:var(--dim)}
+.scene{position:absolute;inset:0;opacity:0;transition:opacity .35s}
+.scene.on{opacity:1}
+
+/* the ladder: 8 ticks, always on screen during the countdown, lit up to the current rank */
+.ladder{position:absolute;left:84px;top:350px;display:flex;gap:12px}
+.tick{width:100px;height:62px;border:2px solid var(--line);border-radius:6px;transform:skewX(-13deg);display:flex;align-items:center;justify-content:center;transition:background .3s,border-color .3s}
+.tick span{transform:skewX(13deg);font-family:'Space Mono',monospace;font-weight:700;font-size:28px;color:var(--dim)}
+.tick.done{border-color:var(--green)}
+.tick.done span{color:var(--green)}
+.tick.on{background:var(--green);border-color:var(--green)}
+.tick.on span{color:var(--ground)}
+.tick.on.gold{background:var(--gold);border-color:var(--gold)}
+
+/* open */
+.s-open .stack{position:absolute;left:80px;right:60px;top:500px}
+.s-open .big{margin-left:-6px;white-space:nowrap;width:max-content;font-weight:900;font-size:172px;line-height:.86;letter-spacing:-.05em;text-transform:uppercase}
+.s-open .sub{margin-top:48px;font-family:'Space Mono',monospace;font-weight:700;font-size:76px;letter-spacing:-.03em}
+.s-open .top8{margin:48px 0 0 4px}
+.s-open .top8 b{display:inline-block;background:var(--green);color:var(--ground);transform:skewX(-13deg);border-radius:6px;padding:16px 34px;font-weight:900;font-size:64px;text-transform:uppercase;letter-spacing:-.03em}
+.s-open .top8 b span{display:inline-block;transform:skewX(13deg)}
+.s-open .by{margin-top:40px;font-weight:700;font-size:42px;color:var(--dim)}
+
+/* a record */
+.s-rank .rank{position:absolute;left:60px;top:470px;display:flex;align-items:flex-start;font-family:'Space Mono',monospace;font-weight:700;line-height:1}
+.s-rank .rank .h{font-size:220px;color:var(--green);margin-top:70px;margin-right:-8px}
+.s-rank .rank .d{font-size:640px;letter-spacing:-.04em;line-height:.82}
+.s-rank .honor{position:absolute;left:84px;top:1010px;display:none}
+.s-rank .honor b{display:inline-block;background:var(--gold);color:var(--ground);transform:skewX(-13deg);border-radius:6px;padding:14px 28px;font-weight:900;font-size:40px;text-transform:uppercase;letter-spacing:-.02em}
+.s-rank .honor b span{display:inline-block;transform:skewX(13deg)}
+.s-rank .info{position:absolute;left:80px;right:80px;top:1040px}
+.s-rank .song{font-weight:900;font-size:104px;line-height:.94;letter-spacing:-.04em}
+.s-rank .artist{font-weight:700;font-size:52px;letter-spacing:-.02em;margin-top:28px}
+.s-rank .ig{font-family:'Space Mono',monospace;font-weight:700;font-size:38px;color:var(--dim);margin-top:10px}
+.s-rank.top1::before{content:'';position:absolute;left:-160px;top:300px;width:1100px;height:900px;background:radial-gradient(closest-side,rgba(245,197,24,.18),rgba(245,197,24,0))}
+.s-rank.top1 .rank .h,.s-rank.top1 .rank .d{color:var(--gold)}
+.s-rank.top1 .honor{display:block}
+.s-rank.top1 .info{top:1110px}
+
+/* close */
+.s-close .ask{position:absolute;left:76px;right:70px;top:460px;font-weight:900;font-size:150px;line-height:.88;letter-spacing:-.05em;text-transform:uppercase}
+.s-close .ask .g{color:var(--green)}
+.s-close .field{position:absolute;left:0;right:0;top:940px;height:980px;background:var(--green);clip-path:polygon(0 249px,100% 0,100% 100%,0 100%)}
+.s-close .fcta{position:absolute;left:80px;top:1215px;color:var(--ground)}
+.s-close .fcta .k{font-weight:900;font-size:80px;text-transform:uppercase;letter-spacing:-.04em;line-height:1}
+.s-close .fcta .u{font-family:'Space Mono',monospace;font-weight:700;font-size:46px;margin-top:16px}
+
+/* now playing: always on, just above Instagram's reply bar */
+.np{position:absolute;left:80px;right:80px;top:1470px;height:96px;display:flex;align-items:center;gap:22px;border-top:2px solid var(--line);padding-top:22px;z-index:5}
+.np .eq{display:flex;gap:6px;align-items:flex-end;height:44px;flex:none}
+.np .eq i{width:10px;background:var(--green);border-radius:2px;transform:skewX(-13deg);animation:eq 0.9s ease-in-out infinite alternate}
+.np .eq i:nth-child(2){animation-delay:-.3s}.np .eq i:nth-child(3){animation-delay:-.6s}.np .eq i:nth-child(4){animation-delay:-.15s}
+@keyframes eq{from{height:10px}to{height:44px}}
+.np .l{font-family:'Space Mono',monospace;font-weight:700;font-size:26px;color:var(--dim);text-transform:uppercase;flex:none}
+.np .t{font-weight:800;font-size:34px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np .t .r{font-family:'Space Mono',monospace;font-weight:700;color:var(--green);margin-right:10px}
+.np .t .r.gold{color:var(--gold)}
+.s-close-on .np{border-top-color:transparent}
+.s-close-on .np .l,.s-close-on .np .t{color:var(--ground)}
+.s-close-on .np .t .r{color:var(--ground)}
+.s-close-on .np .eq i{background:var(--ground)}
+
+/* progress: the 60s */
+.prog{position:absolute;left:80px;right:80px;top:250px;height:6px;background:var(--line);border-radius:3px;overflow:hidden;z-index:6;display:none}
+.prog i{display:block;height:100%;background:var(--ink);width:0}
+.paused .np .eq i{animation-play-state:paused}
+</style>
+</head>
+<body>
+<div id="c">
+  <img class="logo" src="../assets/makinit-logo-white.png" alt="Makin' It">
+  <div class="date" id="date"></div>
+  <div class="ladder" id="ladder"></div>
+
+  <div class="scene s-open" id="sOpen">
+    <div class="stack"><div class="big">Daily<br>Countdown</div>
+    <div class="sub" id="openDate"></div>
+    <div class="top8"><b><span>Top 8</span></b></div>
+    <div class="by">Ranked by the Makin’ It A&amp;R Team</div></div>
+  </div>
+  <div class="scene s-rank" id="sRank">
+    <div class="rank"><span class="h">#</span><span class="d" id="rk"></span></div>
+    <div class="honor"><b><span>Top Track of the Day</span></b></div>
+    <div class="info"><div class="song" id="song"></div><div class="artist" id="artist"></div><div class="ig" id="ig"></div></div>
+  </div>
+  <div class="scene s-close" id="sClose">
+    <div class="ask">Submit your music for <span class="g">review</span></div>
+    <div class="field"></div>
+    <div class="fcta"><div class="k">Submit free</div><div class="u">makinitmag.com/review</div></div>
+  </div>
+
+  <div class="np" id="np"><div class="eq"><i></i><i></i><i></i><i></i></div><div class="l">Now playing</div><div class="t" id="npt"></div></div>
+  <div class="prog" id="prog"><i id="progi"></i></div>
+</div>
+<script>
+const q = new URLSearchParams(location.search), g = (k, d) => (q.get(k) == null ? d : q.get(k));
+const $ = id => document.getElementById(id), p2 = n => String(n).padStart(2, '0');
+// PLACEHOLDER records (same sample set as the countdown templates), not real artists.
+const R = {
+  1: { song: 'Know My Name', artist: 'Taliyah Rae', ig: 'taliyahrae' },
+  2: { song: 'Same Side of the River', artist: 'Jaylen Brooks', ig: 'jaylenbrooks9' },
+  3: { song: 'Corner Store Gospel', artist: 'Kaden Avery', ig: 'kadenaverymusic' },
+  4: { song: 'Westside Prayer', artist: 'Dre Calloway', ig: 'drecalloway' },
+  5: { song: 'Late Checkout', artist: 'Nia Monroe', ig: 'niamonroe' },
+  6: { song: 'Highway 85', artist: 'Marcus Lane', ig: 'marcuslanemusic' },
+  7: { song: 'Ask Me Again', artist: 'Sienna Cole', ig: 'siennacole' },
+  8: { song: 'No Signal', artist: 'Bryce Holloway', ig: '' },
+};
+const DROP = g('drop', '82'), DATE = '12.04.26';
+$('date').textContent = 'Drop #' + DROP + ' · ' + DATE;
+$('openDate').textContent = 'Drop #' + DROP + ' · ' + DATE;
+const SONG = Math.max(1, Math.min(8, parseInt(g('song', '1'), 10) || 1));
+$('npt').innerHTML = '<span class="r' + (SONG === 1 ? ' gold' : '') + '">#' + SONG + '</span>“' + R[SONG].song + '” · ' + R[SONG].artist;
+
+const lad = $('ladder');
+for (let r = 8; r >= 1; r--) { const t = document.createElement('div'); t.className = 'tick'; t.dataset.r = r; t.innerHTML = '<span>' + p2(r) + '</span>'; lad.appendChild(t); }
+
+// the timeline
+const SEG = [];
+for (let r = 8; r >= 4; r--) SEG.push({ r, a: 4 + (8 - r) * 4, b: 8 + (8 - r) * 4 });
+SEG.push({ r: 3, a: 24, b: 31 }, { r: 2, a: 31, b: 38 }, { r: 1, a: 38, b: 54 });
+
+function frame(t) {
+  const c = $('c');
+  const open = t < 4, close = t >= 54, seg = SEG.find(s => t >= s.a && t < s.b);
+  $('sOpen').classList.toggle('on', open);
+  $('sClose').classList.toggle('on', close);
+  $('sRank').classList.toggle('on', !!seg);
+  c.classList.toggle('s-close-on', close);
+  lad.style.opacity = close ? 0 : 1;
+  lad.style.top = '350px';
+  lad.querySelectorAll('.tick').forEach(el => {
+    const r = +el.dataset.r;
+    el.className = 'tick' + (seg && r === seg.r ? ' on' + (r === 1 ? ' gold' : '') : seg && r > seg.r ? ' done' : '');
+  });
+  if (open) lad.style.display = 'none'; else lad.style.display = 'flex';
+  if (seg) {
+    const s = R[seg.r];
+    $('sRank').classList.toggle('top1', seg.r === 1);
+    $('rk').textContent = seg.r;
+    $('song').textContent = '“' + s.song + '”';
+    $('artist').textContent = s.artist;
+    $('ig').textContent = s.ig ? '@' + s.ig : '';
+  }
+  $('progi').style.width = (t / 60 * 100) + '%';
+}
+
+document.fonts.ready.then(() => { const b = document.querySelector('.s-open .big'); for (let fs = 172; fs > 100; fs -= 4) { b.style.fontSize = fs + 'px'; if (b.scrollWidth <= 930) break; } });
+const T = q.get('t');
+if (g('play', '') === '1') {
+  $('prog').style.display = 'block';
+  const t0 = performance.now();
+  const loop = () => { frame(((performance.now() - t0) / 1000) % 60); requestAnimationFrame(loop); };
+  document.fonts.ready.then(loop);
+} else {
+  document.getElementById('c').classList.add('paused');
+  frame(T == null ? 40 : Math.max(0, Math.min(59.9, parseFloat(T))));
+}
+</script>
+</body>
+</html>
