@@ -1422,6 +1422,21 @@ live on anr.makinitmag.com.
   and the weekly report are untouched; the console marks the row "not on the HOT 100". The
   console's "Pull latest submission" form does not carry the three answers (hand-queued = on).
 
+- **Daily results posts, automated on mim-dev** (no migration, 2026-12-02, operator-approved mockups
+  `public/_mock-daily-results-posts.html`; branch `claude/arn-daily-countdown-automation-18ed17`, NOT
+  merged when written). Three posts on @makinit4indies per drop: the **countdown is 6 slides** (cover ·
+  #N–#4 on ONE grouped slide, at most 5 a group · #3 · #2 · #1 · the new **Submit Music** slide, kind `ad`;
+  `countdownSlidePlan`), the **Top A&R post** replaces the Top 8 A&Rs carousel (one `topArPost` image,
+  gold TOP / white A&R, 1200px photo, operator's ask "Got a good ear for music? Prove it. Apply for the
+  A&R Team"; same `ar` set key and routes), and a **60s story video** rendered on mim-dev from
+  `public/brand/daily-results/story.html` (`window.__STORY` + `__render(t)`) with the loudest 60s of the
+  #1 record's MP3 (no MP3 → #2's …). Feed for the job: `GET /api/social/daily-results` (+ `/slide`),
+  behind **`SOCIAL_FEED_TOKEN`** (503 unset; it carries ranks before the publish, never a public route);
+  collabs @TheAnRTeam + top 3 artists, #4 down tagged on the grouped slide, each handle once. mim-dev:
+  `~/socialbee/runner/jobs/anr-results.js` (handle check → story render → SocialBee: countdown 6:00,
+  story 6:01, Top A&R 9:00 AM ET; category "A&R Daily Drop Results"); `ig-music.js` adds the carousel's
+  song by phone on @makinit4indies (switches account and back). Secret `~/.secrets/anr-social-feed.env`.
+
 ## What's next (roadmap order)
 1. **Public boards** (operator, 2026-11-22; mockup first): the filters (daily · weekly ·
    monthly · quarterly · yearly · lifetime · group · series), the weekly Top A&R chart
