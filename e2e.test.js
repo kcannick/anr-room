@@ -4347,7 +4347,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
       rs.writeHead(cbReply.code, { 'Content-Type': 'application/json' }); rs.end(cbReply.body);
     });
   });
-  await new Promise(r => cbSrv.listen(3997, r));
+  await new Promise(r => cbSrv.listen(3997, r)); cbSrv.keepAliveTimeout = 120000; cbSrv.headersTimeout = 121000;
   process.env.RESULTS_CALLBACK_URL = 'http://localhost:3997/api/anr-meeting/results';
   process.env.RESULTS_CALLBACK_TOKEN = 'cb-secret';
 
@@ -6223,7 +6223,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
       reply(500, { errors: [{ message: 'unmocked ' + req.method + ' ' + u.pathname } ] });
     });
   });
-  await new Promise(r => asanaMock.listen(3997, r));
+  await new Promise(r => asanaMock.listen(3997, r)); asanaMock.keepAliveTimeout = 120000; asanaMock.headersTimeout = 121000;
 
   const ldNoAuth = await call('/api/admin/leads?pct=30', null, 'GET', AH);
   ok('leads: platform-admin only (a host token gets 403)', ldNoAuth.status === 403, 'got ' + ldNoAuth.status);
@@ -6515,7 +6515,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
       reply(500, { message: 'unmocked ' + req.method + ' ' + u.pathname });
     });
   });
-  await new Promise(r => brevoMock.listen(3995, r));
+  await new Promise(r => brevoMock.listen(3995, r)); brevoMock.keepAliveTimeout = 120000; brevoMock.headersTimeout = 121000;
   const imports = (from) => brevoCalls.slice(from).filter(c => c.path === '/contacts/import');
 
   const brvHost = await call('/api/admin/brevo', null, 'GET', AH);
