@@ -10,6 +10,11 @@
   Everything that must be read sits inside y 250–1580 (Instagram's bars).
   The render is a pure function of t, so production can step it frame by frame.
   v1 (the one-record-per-screen countdown) is story-v1.html.
+  PRODUCTION (2026-12-02): the mim-dev results job loads this page with window.__STORY set before
+  load — { drop, date: '12.04.26', song: <rank whose audio plays>, records: [{ rank, title, artist,
+  handle }] } (GET /api/social/daily-results, story.*) — then calls window.__render(t) per frame and
+  screenshots #c. 3 to 8 records; the reveal times stretch with the count. Without __STORY it shows
+  the placeholder day below.
 -->
 <html lang="en">
 <head>
@@ -63,7 +68,8 @@ html,body{margin:0;background:var(--ground)}
 <script>
 const q = new URLSearchParams(location.search);
 // placeholder records, by RANK (not real artists)
-const R = [
+const S = window.__STORY || null;
+const R0 = [
   { t: 'Know My Name',               ig: 'taliyahrae' },
   { t: 'Same Side of the River',     ig: 'jaylenbrooksmusic' },
   { t: 'Corner Store Gospel',        ig: 'kadenavery' },
@@ -73,13 +79,17 @@ const R = [
   { t: 'Run It Back',                ig: 'lilmaxx' },
   { t: 'After the Rain',             ig: 'sierravance' },
 ].map((r, i) => ({ ...r, rank: i + 1 }));
+// Production data: by rank, at most 8. A handle prints as @handle, else the artist's name, no @.
+const R = S ? S.records.slice().sort((a, b) => a.rank - b.rank).slice(0, 8)
+  .map((r, i) => ({ t: r.title || '—', ig: String(r.handle || '').replace(/^@/, ''), name: r.artist || '', rank: i + 1 })) : R0;
+const N = R.length;
 const AZ = [...R].sort((a, b) => a.t.localeCompare(b.t, 'en', { sensitivity: 'base' }));
 AZ.forEach((r, i) => r.az = i);
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const who = r => '<i>' + esc(r.ig ? '@' + r.ig : r.name) + '</i>';
 
-document.getElementById('date').textContent = 'Drop #' + (q.get('drop') || '82') + ' · 12.04.26';
-const song = R[Math.max(0, Math.min(7, (+q.get('song') || 1) - 1))];
+document.getElementById('date').textContent = S ? ((S.drop ? 'Drop #' + S.drop + ' · ' : '') + (S.date || '')) : 'Drop #' + (q.get('drop') || '82') + ' · 12.04.26';
+const song = R[Math.max(0, Math.min(N - 1, (+(S ? S.song : q.get('song')) || 1) - 1))];
 document.getElementById('now').innerHTML = '<b>▶ Now playing</b> “' + esc(song.t) + '” by ' + esc(song.ig ? '@' + song.ig : song.name);
 
 const host = document.getElementById('rows');
@@ -93,14 +103,15 @@ AZ.forEach(r => {
 // ---- the timeline (seconds) ----
 const TOP = 500, ROW = 112;
 const FILL0 = 2, FILL_STEP = 0;            // every song lands at once, A–Z, at 0:02
-const REV0 = 6, REV_STEP = 2;              // ranks #8 at 6 … #2 at 18, #1 at 21
-const SORT0 = 24;                          // re-sort by rank, staggered, done by 27.2
-const EMPH0 = 27.5, EMPH1 = 29;            // #1 grows
+const REV0 = 6, REV_STEP = 2;              // ranks #8 at 6 … #2 at 18, #1 at 21 (8 records)
+const ONE_AT = REV0 + (N - 2) * REV_STEP + 3;   // #1 a beat after #2
+const SORT0 = ONE_AT + 3;                  // re-sort by rank, staggered
+const EMPH0 = SORT0 + 3.5, EMPH1 = EMPH0 + 1.5;   // #1 grows
 const CLOSE0 = 54;                         // Submit close
 const BIG = 120;                           // extra height #1 takes
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-const revealAt = r => r.rank === 1 ? 21 : REV0 + (8 - r.rank) * REV_STEP;
+const revealAt = r => r.rank === 1 ? ONE_AT : REV0 + (N - r.rank) * REV_STEP;
 
 function render(t) {
   const c = document.getElementById('c');
@@ -135,19 +146,21 @@ function render(t) {
     el.style.opacity = r.rank === 1 ? 1 : 1 - closeP;
   });
   const ph = document.getElementById('ph'), ph2 = document.getElementById('ph2');
-  if (t < REV0) { ph.innerHTML = 'Top 8 · <b>A–Z</b>'; ph2.textContent = ''; }
-  else if (t < SORT0) { const n = R.filter(r => t >= revealAt(r)).length; ph.innerHTML = 'Revealing <b>ranks</b>'; ph2.textContent = n ? '#' + (9 - n) : ''; }
-  else { ph.innerHTML = 'Top 8 · <b>ranked</b>'; ph2.textContent = ''; }
+  if (t < REV0) { ph.innerHTML = 'Top ' + N + ' · <b>A–Z</b>'; ph2.textContent = ''; }
+  else if (t < SORT0) { const n = R.filter(r => t >= revealAt(r)).length; ph.innerHTML = 'Revealing <b>ranks</b>'; ph2.textContent = n ? '#' + (N + 1 - n) : ''; }
+  else { ph.innerHTML = 'Top ' + N + ' · <b>ranked</b>'; ph2.textContent = ''; }
   document.querySelector('.phase').style.opacity = 1 - closeP;
   c.classList.toggle('close', t >= CLOSE0);
   document.getElementById('field').style.transform = 'translateY(' + (1 - ease(closeP)) * 1000 + 'px)';
   document.getElementById('cta').style.opacity = clamp((t - CLOSE0 - .4) / .5);
 }
 
+window.__render = render;
+window.__ready = document.fonts.ready.then(() => Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))));
 const T = q.get('t');
 if (T != null) document.fonts.ready.then(() => render(+T));
 else if (q.get('play')) { const s = performance.now(); const tick = n => { render(((n - s) / 1000) % 60); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-else document.fonts.ready.then(() => render(45));
+else if (!S) document.fonts.ready.then(() => render(45));
 </script>
 </body>
 </html>

@@ -2361,7 +2361,7 @@ function countdownSlidePlan(n) {
 }
 async function countdownCarouselData(session) {
   const rows = await db.all(
-    `SELECT r.idx, r.song_title, r.song_artist, r.song_note, r.artist_instagram, r.room_average,
+    `SELECT r.id, r.idx, r.song_title, r.song_artist, r.song_note, r.artist_instagram, r.room_average,
             (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id) AS votes
        FROM rounds r
       WHERE r.session_id = ? AND r.status = 'ratified' AND r.room_average IS NOT NULL
@@ -2372,7 +2372,7 @@ async function countdownCarouselData(session) {
   const recs = rows.slice(0, COUNTDOWN_MAX_RECORDS).map((r, i) => {
     const m = /(?:IG|instagram)[:\s]+@?([A-Za-z0-9_.]+)/i.exec(r.song_note || '');
     const ig = igClean(r.artist_instagram) || (m ? igClean(m[1]) : null);
-    return { rank: i + 1, title: (r.song_title || '—').trim(), artist: (r.song_artist || '').trim(), handle: ig ? '@' + ig : '' };
+    return { rank: i + 1, roundId: r.id, title: (r.song_title || '—').trim(), artist: (r.song_artist || '').trim(), handle: ig ? '@' + ig : '' };
   });
   const day = await dailySetDate(session);
   const date = withDropNo(day, dropNoOf(session));   // "#47 · 10.27.26" on the slides and captions
@@ -2633,6 +2633,63 @@ function resultsCaption(d) {
   }
   lines.push('', IG_TAGS);
   return lines.join('\n');
+}
+
+// ===== THE DAILY RESULTS POSTS FEED — what the mim-dev job schedules (2026-12-02) =====
+// One drop's three Instagram posts, ready to schedule: the 6-slide countdown carousel, the 60s
+// story video (built on mim-dev from story.* — public/brand/daily-results/story.html + an MP3) and
+// the Top A&R post. The collaborator and tag lists are decided HERE, once, under Meta's rules
+// (≤5 collaborators on slide 1, each handle once in the whole post): the countdown collabs
+// @TheAnRTeam + the top 3 artists, so the top-3 slides carry no tag, and every artist from #4
+// down with a handle is tagged on the grouped slide. The job still checks every handle is public
+// on the day and drops the ones that are not (they go stale).
+// THE SEAL: this carries ranks before the publish (the posts are scheduled the evening of the
+// close for 6 AM). It is behind SOCIAL_FEED_TOKEN only, never a public or player route.
+const STORY_MAX_RECORDS = 8;
+const TOP_AR_DELAY_MIN = 180;          // the Top A&R post goes 3 hours after the countdown (6 → 9 AM ET)
+async function dailySocialPlan(session, base) {
+  const song = await countdownCarouselData(session);
+  if (!song) return null;
+  const ar = await topArPostData(session, { photo: false });
+  const at = Number(session.results_at) || null;
+  const slideUrl = (set, n) => `${base}/api/social/daily-results/slide?s=${encodeURIComponent(session.id)}&set=${set}&slide=${n}`;
+  // Countdown collabs and tags
+  const once = handleOnce(new Set([COUNTDOWN_COLLAB.toLowerCase()]));
+  const collabs = [COUNTDOWN_COLLAB];
+  for (const r of song.records.filter(r => r.rank <= COUNTDOWN_COLLAB_TOP && r.handle)) collabs.push(...once([r.handle]));
+  const tags = song.slides.map(sl => {
+    if (sl.kind === 'group') return once(sl.handles || []);
+    if (sl.kind === 'rank' && sl.rank > COUNTDOWN_COLLAB_TOP && sl.handle) return once([sl.handle]);
+    return [];
+  });
+  const comments = countdownComments(song).comments;
+  // Story: the top 8 and every record's audio link in rank order; the job plays the first one
+  // that is a real audio file (#1's, else #2's …). DSP links are passed too; the job skips them.
+  const top = song.records.slice(0, STORY_MAX_RECORDS);
+  const plays = song.records.length ? await db.all(
+    `SELECT id, play_url FROM rounds WHERE id IN (${song.records.map(() => '?').join(',')})`, song.records.map(r => r.roundId)) : [];
+  const playOf = Object.fromEntries(plays.map(r => [r.id, r.play_url || null]));
+  const story = { drop: song.dropNo || null, date: song.date.replace(/^#\d+ · /, ''),
+    records: top.map(r => ({ rank: r.rank, title: r.title, artist: r.artist, handle: r.handle })),
+    audio: song.records.map(r => ({ rank: r.rank, url: playOf[r.roundId] || null })).filter(a => a.url) };
+  const arHandle = ar && ar.top.handle && ar.top.handle.toLowerCase() !== TOP_AR_COLLAB.toLowerCase() ? ar.top.handle : null;
+  return {
+    session: session.id, dropNo: song.dropNo || null, day: song.day, date: song.date,
+    state: session.async_state || null, publishAt: at,
+    countdown: { at, caption: resultsCaption(song), firstComment: comments[0] || null, comments,
+      collabs, tags, slides: song.slides.map(sl => slideUrl('song', sl.slide)) },
+    story: { at, ...story },
+    topAr: ar ? { at: at ? at + TOP_AR_DELAY_MIN * 60000 : null, caption: resultsCaption(ar),
+      collabs: [TOP_AR_COLLAB, ...(arHandle ? [arHandle] : [])], tags: [[]], slides: [slideUrl('ar', 1)], name: ar.top.name } : null,
+  };
+}
+function socialFeedAuth(req, res) {
+  const token = process.env.SOCIAL_FEED_TOKEN || '';
+  if (!token) { send(res, 503, { error: 'Social feed not configured (set SOCIAL_FEED_TOKEN)' }); return false; }
+  const given = (req.headers['x-social-token'] || '').toString();
+  const okTok = given.length === token.length && given.length > 0 && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token));
+  if (!okTok) { send(res, 401, { error: 'Bad token' }); return false; }
+  return true;
 }
 
 // The weekly winner posts (039) were RETIRED 2026-10-23 (operator: no weekly show, no prizes).
@@ -12336,6 +12393,33 @@ async function handleApi(req, res, url) {
     });
   }
 
+  // The results posts feed for the mim-dev scheduling job (SOCIAL_FEED_TOKEN). Default: the
+  // drop that publishes next — closed and tallied ('ratified'), not yet published. ?s=<id> or
+  // ?drop=<number> picks one.
+  if (p === '/api/social/daily-results' && method === 'GET') {
+    if (!socialFeedAuth(req, res)) return;
+    const sid = url.searchParams.get('s'), dropNo = parseInt(url.searchParams.get('drop') || '', 10);
+    const session = sid ? await db.get("SELECT * FROM sessions WHERE id = ? AND mode = 'async' AND deleted_at IS NULL", [sid])
+      : dropNo > 0 ? await db.get("SELECT * FROM sessions WHERE drop_no = ? AND mode = 'async' AND deleted_at IS NULL", [dropNo])
+      : await db.get("SELECT * FROM sessions WHERE mode = 'async' AND deleted_at IS NULL AND async_state = 'ratified' ORDER BY results_at ASC LIMIT 1", []);
+    if (!session) return send(res, 404, { error: 'No drop is waiting to publish' });
+    if (!['ratified', 'published'].includes(session.async_state)) return send(res, 409, { error: 'That drop has not been tallied yet', state: session.async_state || null });
+    const plan = await dailySocialPlan(session, publicBaseFromReq(req));
+    if (!plan) return send(res, 404, { error: 'Nothing to post for that drop' });
+    return send(res, 200, plan, { 'Cache-Control': 'private, no-store' });
+  }
+  if (p === '/api/social/daily-results/slide' && method === 'GET') {
+    if (!socialFeedAuth(req, res)) return;
+    const sid = url.searchParams.get('s');
+    const session = sid ? await db.get("SELECT * FROM sessions WHERE id = ? AND mode = 'async' AND deleted_at IS NULL", [sid]) : null;
+    if (!session || !['ratified', 'published'].includes(session.async_state)) return bad(res, 'Drop not found', 404);
+    const rd = await resultsCarouselData(session, url.searchParams.get('set') === 'ar' ? 'ar' : 'song');
+    const sl = rd && rd.slides.find(x => x.slide === (parseInt(url.searchParams.get('slide') || '1', 10) || 1));
+    if (!sl) return bad(res, 'No such slide', 404);
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' });
+    return res.end(await shareCards.renderPng(rd.card, sl));
+  }
+
   if (p === '/api/admin/daily/results-caption' && method === 'GET') {
     if (!(await platformAdmin(req))) return bad(res, 'Admin only', 403);
     const sid = url.searchParams.get('s');
@@ -13442,6 +13526,7 @@ module.exports._resultsCarouselData = resultsCarouselData;
 module.exports._countdownCarouselData = countdownCarouselData;
 module.exports._countdownComments = countdownComments;
 module.exports._countdownSlidePlan = countdownSlidePlan;
+module.exports._dailySocialPlan = dailySocialPlan;
 module.exports._dailyAsanaNotes = dailyAsanaNotes;
 module.exports._advanceDailyAsanaTasks = advanceDailyAsanaTasks;
 module.exports._dailyAsanaTaskName = dailyAsanaTaskName;

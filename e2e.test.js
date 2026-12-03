@@ -2787,6 +2787,36 @@ async function startVoting(sessionId, headers, minutes = 5) {
       && Array.isArray(rsStatus.cards.results.songComments) && rsStatus.cards.results.songTags.length === 5
       && rsStatus.cards.results.songTags.every(t => t === ''), JSON.stringify(rsStatus.cards && rsStatus.cards.results));
 
+  console.log('\n— The results posts feed for the mim-dev job (SOCIAL_FEED_TOKEN) —');
+  {
+    const was = process.env.SOCIAL_FEED_TOKEN;
+    delete process.env.SOCIAL_FEED_TOKEN;
+    const f0 = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: { 'X-Social-Token': 'x' } });
+    ok('the feed is off (503) until SOCIAL_FEED_TOKEN is set', f0.status === 503, 'got ' + f0.status);
+    process.env.SOCIAL_FEED_TOKEN = 'feed-secret-123';
+    const fBad = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: { 'X-Social-Token': 'feed-secret-12X' } });
+    const fAdmin = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: BOOTH });
+    ok('a wrong token or an admin login is refused (the feed carries ranks before the publish)', fBad.status === 401 && fAdmin.status === 401, fBad.status + ' ' + fAdmin.status);
+    const FH = { 'X-Social-Token': 'feed-secret-123' };
+    const fr = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: FH });
+    const fd = await fr.json();
+    ok('the feed returns the three posts for the drop', fr.status === 200 && fd.countdown && fd.story && fd.topAr && fd.countdown.slides.length === rsSong.total && fd.topAr.slides.length === 1, JSON.stringify(fd).slice(0, 400));
+    ok('the countdown collabs @TheAnRTeam first, at most five, and its caption is the stored one',
+      fd.countdown.collabs[0] === '@TheAnRTeam' && fd.countdown.collabs.length <= 5 && fd.countdown.caption === rjob2.results_song_caption && fd.countdown.tags.length === rsSong.total, JSON.stringify(fd.countdown));
+    ok('the Top A&R post goes three hours after the countdown', fd.topAr.at - fd.countdown.at === 3 * 3600000 && fd.topAr.collabs[0] === '@TheAnRTeam', JSON.stringify(fd.topAr));
+    ok('the story carries the ranked records (at most 8) and no score, email or phone',
+      fd.story.records.length === rsSong.records.length && fd.story.records[0].rank === 1 && fd.story.records[0].title === rsSong.records[0].title
+        && !/room_average|votes|@test\.com|\+1\d{9}/.test(JSON.stringify(fd)), JSON.stringify(fd.story));
+    const fs1 = await fetch(fd.countdown.slides[0].replace(/^https?:\/\/[^/]+/, base), { headers: FH });
+    ok('a feed slide renders with the token', fs1.status === 200 && pngDims(Buffer.from(await fs1.arrayBuffer())) === '1080x1350', 'got ' + fs1.status);
+    const fsNo = await fetch(fd.topAr.slides[0].replace(/^https?:\/\/[^/]+/, base));
+    ok('a feed slide is refused without the token', fsNo.status === 401, 'got ' + fsNo.status);
+    // Meta: each handle once — collaborators are never tagged, and nobody twice.
+    const seen = new Set(fd.countdown.collabs.map(h => h.toLowerCase()));
+    ok('no handle appears twice in the countdown post', fd.countdown.tags.flat().every(h => { const k = h.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }), JSON.stringify(fd.countdown));
+    if (was == null) delete process.env.SOCIAL_FEED_TOKEN; else process.env.SOCIAL_FEED_TOKEN = was;
+  }
+
   console.log('\n— The winner posts (039) are RETIRED (2026-10-23: no weekly show, no prizes) —');
   const wjob = await dDb.get('SELECT * FROM recap_jobs WHERE session_id = ?', [LDROP]);
   ok('the publish renders no winner posts', wjob.winner_track_url == null && wjob.winner_track_caption == null && wjob.winner_ar_caption == null);
