@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!--
+  Daily results posts (mockup, 2026-12-02) — the two NEW 1080x1350 graphics:
+    ?slide=ad      slide 6 of the Daily Countdown carousel: the Submit Music ad (replaces the
+                   A&R Team slide and the retired $1,000 Music Tournament slide)
+    ?slide=topar   the Top A&R post: the day's #1 A&R only, placement only (no points, no grade)
+    &drop=82 &date=2026-12-04 &name= &city= &ig= &photo=
+  Slides 1–5 reuse public/brand/countdown/countdown.html and group.html as they are.
+  Brand: Archivo 900 + Space Mono, green = go, gold = first place only, the 13° cut.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Daily results post</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Space+Mono:wght@400;700&display=block" rel="stylesheet">
+<style>
+:root{ --ground:#0E0C1A; --panel:#171328; --line:#2E2750; --ink:#EAE9F2; --dim:#9793B4; --green:#4BB749; --gold:#F5C518; }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ground)}
+#c{position:relative;width:1080px;height:1350px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:'Archivo',system-ui,sans-serif}
+.slide{display:none;position:absolute;inset:0}
+#c[data-kind="ad"] .s-ad, #c[data-kind="topar"] .s-topar{display:block}
+.logo{position:absolute;left:80px;top:80px;height:34px;width:auto}
+.date{position:absolute;right:80px;top:78px;font-family:'Space Mono',monospace;font-weight:700;font-size:32px;line-height:38px;color:var(--dim)}
+.series{position:absolute;left:80px;top:142px;font-weight:900;font-size:58px;line-height:1;letter-spacing:-.04em;text-transform:uppercase;white-space:nowrap}
+.field{position:absolute;left:0;right:0;bottom:0;background:var(--green);clip-path:polygon(0 249px,100% 0,100% 100%,0 100%)}
+.fcta{position:absolute;left:80px;bottom:80px;color:var(--ground)}
+.fcta .k{font-weight:900;font-size:64px;line-height:1;letter-spacing:-.04em;text-transform:uppercase}
+.fcta .u{font-family:'Space Mono',monospace;font-weight:700;font-size:38px;margin-top:14px}
+
+/* ---------- slide 6: Submit Music ---------- */
+.s-ad .ask{position:absolute;left:76px;right:70px;top:250px;font-weight:900;font-size:128px;line-height:.88;letter-spacing:-.05em;text-transform:uppercase}
+.s-ad .ask .g{color:var(--green)}
+.s-ad .list{position:absolute;left:80px;right:80px;top:690px;list-style:none;margin:0;padding:0}
+.s-ad .list li{display:flex;align-items:center;gap:26px;font-weight:700;font-size:40px;line-height:1.1;letter-spacing:-.02em;margin-bottom:26px}
+.s-ad .list li::before{content:'';flex:none;width:22px;height:40px;background:var(--green);border-radius:4px;transform:skewX(-13deg)}
+
+/* ---------- Top A&R post ---------- */
+.s-topar .photo{position:absolute;right:0;top:0;width:640px;height:1000px;background:var(--panel) center/cover no-repeat;
+  clip-path:polygon(148px 0,100% 0,100% 100%,0 100%)}  /* the 13° edge: 640·tan13° ≈ 148 */
+.s-topar .photo::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,12,26,0) 55%,rgba(14,12,26,.85) 100%)}
+.s-topar .photo .ini{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding-left:120px;font-weight:900;font-size:300px;color:var(--line);letter-spacing:-.06em}
+.s-topar .photo.none .ini{display:flex}
+.s-topar .hero{position:absolute;left:80px;top:250px;font-weight:900;text-transform:uppercase;letter-spacing:-.05em;line-height:.86}
+.s-topar .hero .a{font-size:150px;display:block;color:var(--gold)}
+.s-topar .hero .b{font-size:150px;display:block}
+.s-topar .badge{position:absolute;left:84px;top:540px}
+.s-topar .badge b{display:inline-flex;align-items:center;gap:14px;background:var(--gold);color:var(--ground);transform:skewX(-13deg);border-radius:6px;padding:14px 28px;font-family:'Space Mono',monospace;font-weight:700;font-size:40px;line-height:1}
+.s-topar .badge b span{display:inline-block;transform:skewX(13deg)}
+.s-topar .who{position:absolute;left:80px;right:80px;top:650px}
+.s-topar .join{position:absolute;left:80px;right:80px;bottom:72px;color:var(--ground)}
+.s-topar .join .q{font-weight:900;font-size:56px;line-height:1;letter-spacing:-.04em;text-transform:uppercase;white-space:nowrap}
+.s-topar .join .p{font-weight:800;font-size:42px;line-height:1.1;letter-spacing:-.02em;margin-top:14px}
+.s-topar .join .u{font-family:'Space Mono',monospace;font-weight:700;font-size:38px;margin-top:12px}
+.s-topar .name{font-weight:900;font-size:96px;line-height:.92;letter-spacing:-.045em;text-transform:uppercase}
+.s-topar .meta{font-family:'Space Mono',monospace;font-weight:700;font-size:34px;color:var(--dim);margin-top:18px;white-space:nowrap}
+.s-topar .meta .ig{color:var(--ink)}
+</style>
+</head>
+<body>
+<div id="c">
+  <img class="logo" src="../assets/makinit-logo-white.png" alt="Makin' It">
+  <div class="date" id="date"></div>
+
+  <div class="slide s-ad">
+    <div class="series">Daily Countdown</div>
+    <div class="ask">Submit your music for <span class="g">review</span></div>
+    <ul class="list">
+      <li>Rated by the Makin’ It A&amp;R Team</li>
+      <li>Every artist gets a Track Report</li>
+      <li>Make the Daily Countdown</li>
+    </ul>
+    <div class="field" style="height:500px"></div>
+    <div class="fcta"><div class="k">Submit free</div><div class="u">makinitmag.com/review</div></div>
+  </div>
+
+  <div class="slide s-topar">
+    <div class="photo" id="photo"><div class="ini" id="ini"></div></div>
+    <div class="hero"><span class="a">Top</span><span class="b">A&amp;R</span></div>
+    <div class="badge"><b><span id="drop"></span></b></div>
+    <div class="who">
+      <div class="name" id="name"></div>
+      <div class="meta" id="meta"></div>
+    </div>
+    <div class="field" style="height:540px"></div>
+    <div class="join"><div class="q">Got a good ear for music?</div><div class="p">Prove it. Apply for the A&amp;R Team</div><div class="u">makinitmag.com/ANR</div></div>
+  </div>
+</div>
+<script>
+const q = new URLSearchParams(location.search), g = (k, d) => (q.get(k) == null ? d : q.get(k));
+const $ = id => document.getElementById(id), p2 = n => String(n).padStart(2, '0');
+const mmddyy = iso => { const d = new Date(iso + 'T12:00:00'); return p2(d.getMonth() + 1) + '.' + p2(d.getDate()) + '.' + String(d.getFullYear()).slice(-2); };
+const KIND = g('slide', 'ad') === 'topar' ? 'topar' : 'ad';
+$('c').dataset.kind = KIND;
+const DROP = g('drop', '82'), DATE = mmddyy(g('date', '2026-12-04'));
+$('date').textContent = 'Drop #' + DROP + ' · ' + DATE;
+if (KIND === 'topar') {
+  $('date').style.display = 'none';
+  $('drop').textContent = 'Drop #' + DROP + ' · ' + DATE;
+  const name = g('name', 'Suga Hardknoxx Beats');
+  $('name').textContent = name;
+  const ig = g('ig', 'sugahardknoxx_beats').replace(/^@/, ''), city = g('city', 'Atlanta, GA');
+  $('meta').innerHTML = (ig ? '<span class="ig">@' + ig + '</span>' : '') + (ig && city ? ' · ' : '') + city;
+  const photo = g('photo', '../assets/sample-photo.png');
+  if (photo && photo !== 'none') $('photo').style.backgroundImage = 'url(' + photo + ')';
+  else { $('photo').classList.add('none'); $('ini').textContent = name.trim()[0] || 'A'; }
+  // the name steps down until it fits in two lines
+  document.fonts.ready.then(() => { const n = $('name'); for (let fs = 96; fs >= 60; fs -= 4) { n.style.fontSize = fs + 'px'; if (n.getBoundingClientRect().height <= fs * .92 * 2 + 2) break; } });
+}
+</script>
+</body>
+</html>

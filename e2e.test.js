@@ -50,7 +50,9 @@ async function startVoting(sessionId, headers, minutes = 5) {
   // server.js only auto-listens when run directly; when required (here, and on
   // Vercel) we drive init + listen ourselves.
   await server.ensureInit();
-  await new Promise((res) => server.listen(3999, res));
+  // A slow machine leaves gaps longer than Node's 5s keep-alive between requests; fetch then reuses a
+  // socket the server just closed and the suite dies on ECONNRESET. Keep sockets open for the run.
+  await new Promise((res) => { const h = server.listen(3999, res); h.keepAliveTimeout = 120000; h.headersTimeout = 121000; });
 
   // Session creation is invite-only (host|admin). Establish the platform admin up front
   // (admin@test.com = ADMIN_EMAIL) and route all test session-creation through it. BOOTH
@@ -2667,28 +2669,30 @@ async function startVoting(sessionId, headers, minutes = 5) {
   // hosted slide lists are null and the day published anyway — the captions are kept.
   const rjob2 = await dDb.get('SELECT * FROM recap_jobs WHERE session_id = ?', [LDROP]);
   ok('the publish stores both carousel captions even with no Blob token',
-    /^Makin' It Daily Countdown — /.test(rjob2.results_song_caption || '') && /^Top 8 A&Rs · /.test(rjob2.results_ar_caption || ''),
+    /^The Daily Countdown: the top \d+ records from independent artists/.test(rjob2.results_song_caption || '') && /^Top A&R on the Makin’ It A&R Team: /.test(rjob2.results_ar_caption || ''),
     JSON.stringify([rjob2.results_song_caption, rjob2.results_ar_caption]));
   ok('and leaves the hosted slide lists null rather than failing the publish',
     rjob2.results_song_urls == null && rjob2.results_ar_urls == null, JSON.stringify([rjob2.results_song_urls, rjob2.results_ar_urls]));
   // The 'song' set is the Makin' It Daily Countdown (2026-10-02): cover · one slide per record,
   // bottom up · the A&R Team · submit. Rank only.
   const rsSong = await srv._resultsCarouselData(pubbed, 'song');
-  // The 10-slide plan (operator, 2026-10-17): one a slide while it fits, else #3 #2 #1 alone and
-  // the rest grouped from the bottom, at most four a slide, bigger groups first.
+  // Six slides (operator, 2026-12-02): #3 #2 #1 alone, everything below on ONE grouped slide
+  // (at most five a group; a bigger day splits the tail evenly, bigger groups first).
   const planOf = (n) => srv._countdownSlidePlan(n).map(p => p.kind === 'rank' ? String(p.rank) : '[' + p.ranks.join(',') + ']').join(' ');
-  ok('7 records fit one a slide (7 + 3 = 10)', planOf(7) === '7 6 5 4 3 2 1', planOf(7));
-  ok('8 records: #8–#4 grouped as 3 + 2, then #3 #2 #1 (8 slides)', planOf(8) === '[8,7,6] [5,4] 3 2 1', planOf(8));
-  ok('9 records: two groups of three (9 slides)', planOf(9) === '[9,8,7] [6,5,4] 3 2 1', planOf(9));
-  ok('16 records: 4 + 3 + 3 + 3, then #3 #2 #1 = 10 slides with the cover and closers', planOf(16) === '[16,15,14,13] [12,11,10] [9,8,7] [6,5,4] 3 2 1' && srv._countdownSlidePlan(16).length + 3 === 10, planOf(16));
-  ok('17 records (the cap) still land on 10 slides', srv._countdownSlidePlan(17).length + 3 === 10 && srv._countdownSlidePlan(17).every(p => p.kind !== 'group' || p.ranks.length <= 4), planOf(17));
-  ok('a group never holds more than four', [8, 10, 12, 14, 16, 17].every(n => srv._countdownSlidePlan(n).every(p => p.kind !== 'group' || p.ranks.length <= 4)));
+  ok('8 records: #8–#4 on one slide, then #3 #2 #1 (6 slides with the cover and Submit Music)', planOf(8) === '[8,7,6,5,4] 3 2 1' && srv._countdownSlidePlan(8).length + 2 === 6, planOf(8));
+  ok('3 records: one a slide', planOf(3) === '3 2 1', planOf(3));
+  ok('4 records: a lone #4 is a rank slide, not a group of one', planOf(4) === '4 3 2 1', planOf(4));
+  ok('5 records: #5–#4 grouped', planOf(5) === '[5,4] 3 2 1', planOf(5));
+  ok('9 records: the tail splits 3 + 3', planOf(9) === '[9,8,7] [6,5,4] 3 2 1', planOf(9));
+  ok('16 records: 5 + 4 + 4, then #3 #2 #1', planOf(16) === '[16,15,14,13,12] [11,10,9,8] [7,6,5,4] 3 2 1', planOf(16));
+  ok('a group never holds more than five, and 17 records fit Instagram\'s 10',
+    [8, 10, 12, 14, 16, 17].every(n => srv._countdownSlidePlan(n).every(p => p.kind !== 'group' || p.ranks.length <= 5)) && srv._countdownSlidePlan(17).length + 2 <= 10, planOf(17));
   const gPng = await require('./share-cards').renderPng('countdownSlide', { kind: 'group', date: '10.19.26', lo: 16, hi: 13, slide: 2, total: 10,
     rows: [16, 15, 14, 13].map(r => ({ rank: r, title: 'Song ' + r, artist: 'Artist ' + r, handle: r === 14 ? '' : '@artist' + r })) });
   ok('a group slide renders at 1080x1350', gPng.readUInt32BE(16) === 1080 && gPng.readUInt32BE(20) === 1350);
-  ok('three records make six countdown slides: cover, #3, #2, #1, A&R Team, submit',
-    rsSong && rsSong.card === 'countdownSlide' && rsSong.total === 6
-      && rsSong.slides.map(s => s.kind + (s.rank || '')).join(',') === 'cover,rank3,rank2,rank1,team,cta',
+  ok('three records make five countdown slides: cover, #3, #2, #1, Submit Music',
+    rsSong && rsSong.card === 'countdownSlide' && rsSong.total === 5
+      && rsSong.slides.map(s => s.kind + (s.rank || '')).join(',') === 'cover,rank3,rank2,rank1,ad',
     JSON.stringify(rsSong && rsSong.slides.map(s => s.kind + (s.rank || ''))));
   const cdRows = await dDb.all("SELECT r.song_title, r.room_average, (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id) AS nv, r.idx FROM rounds r WHERE r.session_id = ? AND r.status = 'ratified' AND r.room_average IS NOT NULL AND COALESCE(r.is_reference,0) = 0", [LDROP]);
   cdRows.sort((a, b) => (b.room_average - a.room_average) || (b.nv - a.nv) || (a.idx - b.idx));
@@ -2704,20 +2708,21 @@ async function startVoting(sessionId, headers, minutes = 5) {
   // The tournaments and their prizes were retired 2026-10-19 (operator): no $ amount, no
   // tournament, no cash anywhere in the countdown's caption or on its closing slide.
   const cdCap = srv._resultsCaption(rsSong);
-  ok('the countdown caption promises no prize — a report and a chance at the HOT 100 instead',
-    !/\$\d|Tournament|Cash|Giveaway/i.test(cdCap) && /Submit for a report and a chance to be featured in the Makin’ It HOT 100\./.test(cdCap), cdCap);
+  ok('the countdown caption promises no prize — a Track Report and a free review',
+    !/\$\d|Tournament|Cash|Giveaway/i.test(cdCap) && /Every artist gets a Track Report from the A&R Team\. Comment #REVIEW to submit your music for a free review\./.test(cdCap), cdCap);
+  ok('the countdown caption names the top 3 by title and artist, in rank order', rsSong.records.slice(0, 3).every((r, i) => cdCap.split('\n')[2 + i] === `#${r.rank} “${r.title}”${r.artist ? ' by ' + r.artist : ''}`), cdCap);
+  const adPng = await require('./share-cards').renderPng('countdownSlide', { kind: 'ad', date: '#82 · 12.04.26' });
+  ok('the Submit Music slide renders at 1080x1350', adPng.readUInt32BE(16) === 1080 && adPng.readUInt32BE(20) === 1350);
   const cdCopy = require('./share-cards').COUNTDOWN_COPY;
   ok('the countdown closing slide carries no prize either', !/\$|Tournament/.test(JSON.stringify(cdCopy)) && cdCopy.prize[0] === 'HOT 100', JSON.stringify(cdCopy));
-  ok('the caption names NOBODY (Instagram stops notifying past 10 mentions) and asks by comment keyword, not link',
-    !/@/.test(rjob2.results_song_caption) && !cdRows.some(r => rjob2.results_song_caption.includes(r.song_title))
-      && /^Comment #REVIEW to Submit Music$/m.test(rjob2.results_song_caption) && /^Comment #ANR to join the A&R Team$/m.test(rjob2.results_song_caption)
-      && !/makinitmag\.com/.test(rjob2.results_song_caption),
+  ok('the caption mentions no handle (collabs and tags do that) and asks by comment keyword, not link',
+    !/@/.test(rjob2.results_song_caption) && /Comment #REVIEW/.test(rjob2.results_song_caption) && !/makinitmag\.com/.test(rjob2.results_song_caption),
     rjob2.results_song_caption);
   // Instagram allows five hashtags a post — the comment keywords count toward it.
   const tagCount = t => (String(t || '').match(/(^|\s)#[A-Za-z]\w*/g) || []).length;
   const igCaps = { countdown: rjob2.results_song_caption, topAr: rjob2.results_ar_caption };
   ok('every Instagram caption carries at most five hashtags',
-    Object.values(igCaps).every(t => t && tagCount(t) <= 5) && tagCount(igCaps.countdown) === 5,
+    Object.values(igCaps).every(t => t && tagCount(t) <= 5) && tagCount(igCaps.countdown) === 1 && tagCount(igCaps.topAr) === 1,
     JSON.stringify(Object.fromEntries(Object.entries(igCaps).map(([k, t]) => [k, tagCount(t)]))));
   const cdc = srv._countdownComments(rsSong);
   // This day's records carry no Instagram handles, so nobody is mentioned (the format is pinned below).
@@ -2731,20 +2736,20 @@ async function startVoting(sessionId, headers, minutes = 5) {
     fc.comments.length === 2 && fc.comments[0] === lead + '@artist3, @artist9, @artist8, @artist6'
       && fc.comments[1] === lead + '@artist5, @artist4, @artist2, @artist1' && fc.comments.join(' ').split('@artist3').length === 2, JSON.stringify(fc));
   ok('an artist with no Instagram handle is not mentioned at all', !fc.comments.join(' ').includes('Artist 7'), JSON.stringify(fc));
+  // The Top A&R POST (2026-12-02): one image of the day's #1 A&R, placement only.
   const rsAr = await srv._resultsCarouselData(pubbed, 'ar');
-  ok('the A&R carousel leads with the board leader and no photo when the profile has none',
-    rsAr && rsAr.slides[0].hero.title === 'Lex' && rsAr.slides[0].hero.photo == null, JSON.stringify(rsAr && rsAr.slides[0].hero));
-  ok('the A&R list is placement only: no points, no email or phone',
-    rsAr.slides[1].rows.every(r => r.value === undefined) && rsAr.slides.every(sl => !sl.footLeft)
-      && !/@test\.com|\+1\d{9}/.test(JSON.stringify(rsAr)) && !/pts|points/i.test(srv._resultsCaption(rsAr).replace(/\$500/, '')),
-    JSON.stringify(rsAr.slides[1].rows) + srv._resultsCaption(rsAr));
+  ok('the Top A&R post is one image of the board leader, no photo when the profile has none',
+    rsAr && rsAr.card === 'topArPost' && rsAr.total === 1 && rsAr.slides.length === 1 && rsAr.slides[0].name === 'Lex' && rsAr.slides[0].photo == null, JSON.stringify(rsAr && rsAr.slides[0]));
+  ok('the Top A&R post carries no points, email or phone',
+    !/@test\.com|\+1\d{9}|"pts"|points/i.test(JSON.stringify(rsAr)), JSON.stringify(rsAr));
   const arCap = srv._resultsCaption(rsAr);
-  ok('the Top A&R caption is the top 8 in placement order, by Instagram name where there is one, no points',
-    /^Top 8 A&Rs · /.test(arCap) && /\n1\. /.test(arCap) && !/pts|points/i.test(arCap.replace(/\$500/, '')) && !/·\s*\d+\s*$/m.test(arCap), arCap);
-  ok('the Top A&R caption has no URL and asks to comment or DM ANR',
-    !/https?:|\.com/i.test(arCap) && /^Comment or DM "ANR" to join the A&R Team\. The A&R Team powers the HOT 100 rankings/m.test(arCap) && !/\$500|Cash/.test(arCap), arCap);
+  ok('the Top A&R caption names the A&R and ends on the operator\'s ask, no URL',
+    /^Top A&R on the Makin’ It A&R Team: Lex\. /.test(arCap) && /Got a good ear for music\? Prove it\. Comment #ANR to apply for the A&R Team\.$/.test(arCap)
+      && !/https?:|\.com|\$|points/i.test(arCap), arCap);
   const arNotes = srv._dailyAsanaNotes(rsAr, arCap);
-  ok('the Top A&Rs task says who to collab with', /Collab: invite @TheAnRTeam( and @\S+ \(#1\) as collaborators| as a collaborator)/.test(arNotes), arNotes);
+  ok('the Top A&R task says who to collab with', /Collab: invite @TheAnRTeam( and @\S+ \(the Top A&R\) as collaborators| as a collaborator)/.test(arNotes) && /Post the attached image as one Instagram post\./.test(arNotes), arNotes);
+  const taPng = await require('./share-cards').renderPng('topArPost', { date: '#82 · 12.04.26', name: 'A Very Long Display Name Here', handle: '@x', city: 'Atlanta, GA', photo: null });
+  ok('the Top A&R post renders at 1080x1350 with no photo', taPng.readUInt32BE(16) === 1080 && taPng.readUInt32BE(20) === 1350);
   // Meta: each handle ONCE per post — a collaborator is never also tagged, nobody tagged twice.
   const onceSong = srv._dailyAsanaNotes({ set: 'song', total: 6, date: 'x', day: 'x', records: [], slides: [
     { kind: 'cover', slide: 1 },
@@ -2756,16 +2761,9 @@ async function startVoting(sessionId, headers, minutes = 5) {
   ok('the countdown task never tags a collaborator on a slide or anyone twice',
     /Collab: invite @TheAnRTeam and the top 3 artists: @top2 \(#2\), @top3 \(#3\) as collaborators/.test(onceSong)
       && /Slide 2 \(#4–#5\): @g1\n/.test(onceSong) && !/Slide [345] /.test(onceSong) && !/makinitmusicreview/i.test(onceSong), onceSong);
-  const onceAr = srv._dailyAsanaNotes({ set: 'ar', total: 2, date: 'x', day: 'x', slides: [
-    { kind: 'hero', hero: { title: 'A', handle: '@one' } },
-    { kind: 'list', rows: [{ handle: '@ONE' }, { handle: '@two' }, { handle: '@two' }, { handle: '@TheAnRTeam' }] },
-  ] }, 'cap');
-  ok('the Top A&Rs task never tags a collaborator or anyone twice',
-    /Collab: invite @TheAnRTeam and @one \(#1\) as collaborators\./.test(onceAr) && /Tag the other top A&Rs: @two\n/.test(onceAr), onceAr);
-  // The $500 was retired 2026-10-19: the closing slide carries the A&R premise instead.
-  ok('the A&R carousel closes on the A&R Team powering the HOT 100, with no prize',
-    rsAr.slides[2].cta.eyebrow === 'The A&R Team' && rsAr.slides[2].cta.head.join(' ') === 'Powers the HOT 100'
-      && !/\$|Cash|Win/.test(JSON.stringify(rsAr.slides[2].cta)), JSON.stringify(rsAr.slides[2].cta));
+  const onceAr = srv._dailyAsanaNotes({ set: 'ar', total: 1, date: 'x', day: 'x', top: { name: 'A', handle: '@one' }, slides: [{ kind: 'topar' }] }, 'cap');
+  ok('the Top A&R task collabs @TheAnRTeam and the A&R, and tags nobody',
+    /Collab: invite @TheAnRTeam and @one \(the Top A&R\) as collaborators\./.test(onceAr) && !/Tag /.test(onceAr), onceAr);
   ok('a fourteen-record day is five slides with the list split evenly (5/4/4)',
     JSON.stringify(srv._resultsPages(Array.from({ length: 13 }, (_, i) => i), 6).map(p => p.length)) === '[5,4,4]');
   ok('a four-record day is three slides', srv._resultsPages([1, 2, 3], 6).length === 1);
@@ -2774,22 +2772,52 @@ async function startVoting(sessionId, headers, minutes = 5) {
   const rs1 = await fetch(base + '/api/card/results?s=' + LDROP + '&set=song&slide=1', { headers: BOOTH });
   const rs1Buf = Buffer.from(await rs1.arrayBuffer());
   ok('a countdown slide renders as a 1080x1350 PNG', rs1.status === 200 && rs1.headers.get('content-type') === 'image/png' && pngDims(rs1Buf) === '1080x1350', rs1.status + ' ' + pngDims(rs1Buf));
-  for (const n of [2, 4, 5, 6]) {
+  for (const n of [2, 3, 4, 5]) {
     const rsN = await fetch(base + '/api/card/results?s=' + LDROP + '&set=song&slide=' + n, { headers: BOOTH });
     ok('countdown slide ' + n + ' renders', rsN.status === 200 && pngDims(Buffer.from(await rsN.arrayBuffer())) === '1080x1350', 'got ' + rsN.status);
   }
   const rsA1 = await fetch(base + '/api/card/results?s=' + LDROP + '&set=ar&slide=1', { headers: BOOTH });
-  ok('the Top A&R carousel still renders', rsA1.status === 200 && pngDims(Buffer.from(await rsA1.arrayBuffer())) === '1080x1350', 'got ' + rsA1.status);
+  ok('the Top A&R post renders', rsA1.status === 200 && pngDims(Buffer.from(await rsA1.arrayBuffer())) === '1080x1350', 'got ' + rsA1.status);
   const rs9 = await fetch(base + '/api/card/results?s=' + LDROP + '&set=song&slide=9', { headers: BOOTH });
   ok('a slide past the end is 404, not a blank card', rs9.status === 404, 'got ' + rs9.status);
   const rsAnon = await fetch(base + '/api/card/results?s=' + LDROP + '&set=ar&slide=1');
   ok('the results render is platform-admin only', rsAnon.status === 403 || rsAnon.status === 401, 'got ' + rsAnon.status);
   const rsStatus = (await call('/api/admin/daily/status?day=' + pubbed.drop_day, null, 'GET', BOOTH)).d;
   ok('the daily status carries the carousel captions and slide counts for the console',
-    rsStatus.cards && rsStatus.cards.results && rsStatus.cards.results.songCount === 6 && rsStatus.cards.results.arCount === 3
+    rsStatus.cards && rsStatus.cards.results && rsStatus.cards.results.songCount === 5 && rsStatus.cards.results.arCount === 1
       && rsStatus.cards.results.songCaption === rjob2.results_song_caption
-      && Array.isArray(rsStatus.cards.results.songComments) && rsStatus.cards.results.songTags.length === 6
+      && Array.isArray(rsStatus.cards.results.songComments) && rsStatus.cards.results.songTags.length === 5
       && rsStatus.cards.results.songTags.every(t => t === ''), JSON.stringify(rsStatus.cards && rsStatus.cards.results));
+
+  console.log('\n— The results posts feed for the mim-dev job (SOCIAL_FEED_TOKEN) —');
+  {
+    const was = process.env.SOCIAL_FEED_TOKEN;
+    delete process.env.SOCIAL_FEED_TOKEN;
+    const f0 = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: { 'X-Social-Token': 'x' } });
+    ok('the feed is off (503) until SOCIAL_FEED_TOKEN is set', f0.status === 503, 'got ' + f0.status);
+    process.env.SOCIAL_FEED_TOKEN = 'feed-secret-123';
+    const fBad = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: { 'X-Social-Token': 'feed-secret-12X' } });
+    const fAdmin = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: BOOTH });
+    ok('a wrong token or an admin login is refused (the feed carries ranks before the publish)', fBad.status === 401 && fAdmin.status === 401, fBad.status + ' ' + fAdmin.status);
+    const FH = { 'X-Social-Token': 'feed-secret-123' };
+    const fr = await fetch(base + '/api/social/daily-results?s=' + LDROP, { headers: FH });
+    const fd = await fr.json();
+    ok('the feed returns the three posts for the drop', fr.status === 200 && fd.countdown && fd.story && fd.topAr && fd.countdown.slides.length === rsSong.total && fd.topAr.slides.length === 1, JSON.stringify(fd).slice(0, 400));
+    ok('the countdown collabs @TheAnRTeam first, at most five, and its caption is the stored one',
+      fd.countdown.collabs[0] === '@TheAnRTeam' && fd.countdown.collabs.length <= 5 && fd.countdown.caption === rjob2.results_song_caption && fd.countdown.tags.length === rsSong.total, JSON.stringify(fd.countdown));
+    ok('the Top A&R post goes three hours after the countdown', fd.topAr.at - fd.countdown.at === 3 * 3600000 && fd.topAr.collabs[0] === '@TheAnRTeam', JSON.stringify(fd.topAr));
+    ok('the story carries the ranked records (at most 8) and no score, email or phone',
+      fd.story.records.length === rsSong.records.length && fd.story.records[0].rank === 1 && fd.story.records[0].title === rsSong.records[0].title
+        && !/room_average|votes|@test\.com|\+1\d{9}/.test(JSON.stringify(fd)), JSON.stringify(fd.story));
+    const fs1 = await fetch(fd.countdown.slides[0].replace(/^https?:\/\/[^/]+/, base), { headers: FH });
+    ok('a feed slide renders with the token', fs1.status === 200 && pngDims(Buffer.from(await fs1.arrayBuffer())) === '1080x1350', 'got ' + fs1.status);
+    const fsNo = await fetch(fd.topAr.slides[0].replace(/^https?:\/\/[^/]+/, base));
+    ok('a feed slide is refused without the token', fsNo.status === 401, 'got ' + fsNo.status);
+    // Meta: each handle once — collaborators are never tagged, and nobody twice.
+    const seen = new Set(fd.countdown.collabs.map(h => h.toLowerCase()));
+    ok('no handle appears twice in the countdown post', fd.countdown.tags.flat().every(h => { const k = h.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }), JSON.stringify(fd.countdown));
+    if (was == null) delete process.env.SOCIAL_FEED_TOKEN; else process.env.SOCIAL_FEED_TOKEN = was;
+  }
 
   console.log('\n— The winner posts (039) are RETIRED (2026-10-23: no weekly show, no prizes) —');
   const wjob = await dDb.get('SELECT * FROM recap_jobs WHERE session_id = ?', [LDROP]);
@@ -4319,7 +4347,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
       rs.writeHead(cbReply.code, { 'Content-Type': 'application/json' }); rs.end(cbReply.body);
     });
   });
-  await new Promise(r => cbSrv.listen(3997, r));
+  await new Promise(r => cbSrv.listen(3997, r)); cbSrv.keepAliveTimeout = 120000; cbSrv.headersTimeout = 121000;
   process.env.RESULTS_CALLBACK_URL = 'http://localhost:3997/api/anr-meeting/results';
   process.env.RESULTS_CALLBACK_TOKEN = 'cb-secret';
 
@@ -6195,7 +6223,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
       reply(500, { errors: [{ message: 'unmocked ' + req.method + ' ' + u.pathname } ] });
     });
   });
-  await new Promise(r => asanaMock.listen(3997, r));
+  await new Promise(r => asanaMock.listen(3997, r)); asanaMock.keepAliveTimeout = 120000; asanaMock.headersTimeout = 121000;
 
   const ldNoAuth = await call('/api/admin/leads?pct=30', null, 'GET', AH);
   ok('leads: platform-admin only (a host token gets 403)', ldNoAuth.status === 403, 'got ' + ldNoAuth.status);
@@ -6380,12 +6408,12 @@ async function startVoting(sessionId, headers, minutes = 5) {
   const atTask = atMade.find(c => c.method === 'POST' && c.path === '/tasks');
   const atFiles = atMade.filter(c => c.path === '/attachments').map(c => c.data.filename);
   ok('daily asana: the countdown task is made with every slide attached, in order',
-    atSong.status === 200 && atSong.d.done === true && atSong.d.attached === 6 && atFiles.length === 6
-      && /countdown-.*-01\.png$/.test(atFiles[0]) && /countdown-.*-06\.png$/.test(atFiles[5]), JSON.stringify([atSong.d, atFiles]));
+    atSong.status === 200 && atSong.d.done === true && atSong.d.attached === 5 && atFiles.length === 5
+      && /countdown-.*-01\.png$/.test(atFiles[0]) && /countdown-.*-05\.png$/.test(atFiles[4]), JSON.stringify([atSong.d, atFiles]));
   ok('daily asana: the task is named for the post and carries the caption in its notes',
     atTask && /^Makin' It Daily Countdown — #\d+ · \d\d\.\d\d\.\d\d$/.test(atTask.data.name) && atTask.data.projects[0] === '555'
-      && /Caption \(paste as-is\)/.test(atTask.data.notes) && /Comment #REVIEW to Submit Music/.test(atTask.data.notes)
-      && /Post the 6 attached slides in order/.test(atTask.data.notes), JSON.stringify(atTask && atTask.data));
+      && /Caption \(paste as-is\)/.test(atTask.data.notes) && /Comment #REVIEW to submit your music/.test(atTask.data.notes)
+      && /Post the 5 attached slides in order/.test(atTask.data.notes), JSON.stringify(atTask && atTask.data));
   // A daily set is named by its CALCULATED publish date, drop day + 2 (operator, confirmed 2026-10-23).
   const atWin = await anDb.get('SELECT drop_day, drop_no FROM sessions WHERE id = ?', [LDROP]);
   const atPubLbl = require('./server')._recapDateLabel(require('./server')._etEpoch(require('./server')._dailyPublishDay(atWin.drop_day), 12));
@@ -6408,7 +6436,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
   ok('daily asana: the Top A&Rs task is its own task, placement only',
     atAr.status === 200 && atAr.d.done === true && /^Top A&Rs — /.test(atArTask.data.name) && !/pts|points/i.test(atArTask.data.notes), JSON.stringify(atArTask && atArTask.data));
   const atResumeAt = asanaCalls.length;
-  const atResume = await call('/api/admin/daily/asana-task', { s: LDROP, set: 'song', taskId: atSong.d.taskId, next: 5 }, 'POST', BOOTH);
+  const atResume = await call('/api/admin/daily/asana-task', { s: LDROP, set: 'song', taskId: atSong.d.taskId, next: 4 }, 'POST', BOOTH);
   const atResumed = asanaCalls.slice(atResumeAt);
   // A task made with old content is replaced: the old one is deleted first, then a new one made.
   const rplWas = (await anDb.get('SELECT asana_tasks FROM recap_jobs WHERE session_id = ?', [LDROP])).asana_tasks;
@@ -6420,7 +6448,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
     rpl[0] && rpl[0].method === 'DELETE' && rpl[0].path === '/tasks/999001' && rpl.some(c => c.method === 'POST' && c.path === '/tasks'), JSON.stringify(rpl.slice(0, 3)));
   await anDb.run('UPDATE recap_jobs SET asana_tasks = ? WHERE session_id = ?', [rplWas, LDROP]);
   ok('daily asana: a follow-up press attaches only what is left and makes no second task',
-    atResume.d.done === true && atResumed.length === 1 && atResumed[0].path === '/attachments' && /-06\.png$/.test(atResumed[0].data.filename), JSON.stringify(atResumed));
+    atResume.d.done === true && atResumed.length === 1 && atResumed[0].path === '/attachments' && /-05\.png$/.test(atResumed[0].data.filename), JSON.stringify(atResumed));
   // The cron makes both tasks on its own once a day is queued (rendered); then never again.
   const queuedAtPublish = (await anDb.get('SELECT asana_tasks FROM recap_jobs WHERE session_id = ?', [LDROP])).asana_tasks;
   ok('daily asana auto: rendering the day queues its tasks', queuedAtPublish === '{}', String(queuedAtPublish));
@@ -6438,7 +6466,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
   const autoState = JSON.parse((await anDb.get('SELECT asana_tasks FROM recap_jobs WHERE session_id = ?', [LDROP])).asana_tasks);
   ok('daily asana auto: the cron makes BOTH tasks and attaches every slide',
     auto1.created === 2 && autoMade.filter(c => c.path === '/tasks').length === 2
-      && autoState.song.done && autoState.song.total === 6 && autoState.song.next === 6 && autoState.ar.done && /^\d+$/.test(autoState.song.gid),
+      && autoState.song.done && autoState.song.total === 5 && autoState.song.next === 5 && autoState.ar.done && /^\d+$/.test(autoState.song.gid),
     JSON.stringify([auto1, autoState]));
   ok('daily asana auto: the claim is released after', (await anDb.get('SELECT asana_claimed_at FROM recap_jobs WHERE session_id = ?', [LDROP])).asana_claimed_at == null);
   const auto2At = asanaCalls.length;
@@ -6446,12 +6474,12 @@ async function startVoting(sessionId, headers, minutes = 5) {
   ok('daily asana auto: a finished day is never posted twice', auto2.created === 0 && asanaCalls.length === auto2At, JSON.stringify(auto2));
   ok('daily asana auto: a finished day is marked so the oldest-first probe moves past it', autoState.finished === true, JSON.stringify(autoState));
   // A run cut short part-way: the gid is saved, so the next run resumes on the SAME task.
-  await anDb.run("UPDATE recap_jobs SET asana_tasks = ? WHERE session_id = ?", [JSON.stringify({ song: { gid: '4242', url: 'u', next: 4, total: 6 }, ar: autoState.ar }), LDROP]);
+  await anDb.run("UPDATE recap_jobs SET asana_tasks = ? WHERE session_id = ?", [JSON.stringify({ song: { gid: '4242', url: 'u', next: 3, total: 5 }, ar: autoState.ar }), LDROP]);
   const auto3At = asanaCalls.length;
   await srv._advanceDailyAsanaTasks({ deadline: Date.now() + 20000 });
   const auto3 = asanaCalls.slice(auto3At);
   ok('daily asana auto: a half-attached task resumes on the same task, no second task',
-    auto3.length === 2 && auto3.every(c => c.path === '/attachments') && /-05\.png$/.test(auto3[0].data.filename), JSON.stringify(auto3));
+    auto3.length === 2 && auto3.every(c => c.path === '/attachments') && /-04\.png$/.test(auto3[0].data.filename), JSON.stringify(auto3));
   const atStatus = (await call('/api/admin/daily/status?day=' + (await anDb.get('SELECT drop_day FROM sessions WHERE id = ?', [LDROP])).drop_day, null, 'GET', BOOTH)).d;
   ok('daily asana auto: the console status carries the task state', atStatus.cards && atStatus.cards.asana === true && atStatus.cards.asanaTasks && atStatus.cards.asanaTasks.song.done === true, JSON.stringify(atStatus.cards && atStatus.cards.asanaTasks));
   const atAnon = await call('/api/admin/daily/asana-task', { s: LDROP, set: 'song' }, 'POST', AH);
@@ -6487,7 +6515,7 @@ async function startVoting(sessionId, headers, minutes = 5) {
       reply(500, { message: 'unmocked ' + req.method + ' ' + u.pathname });
     });
   });
-  await new Promise(r => brevoMock.listen(3995, r));
+  await new Promise(r => brevoMock.listen(3995, r)); brevoMock.keepAliveTimeout = 120000; brevoMock.headersTimeout = 121000;
   const imports = (from) => brevoCalls.slice(from).filter(c => c.path === '/contacts/import');
 
   const brvHost = await call('/api/admin/brevo', null, 'GET', AH);

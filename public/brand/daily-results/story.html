@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<!--
+  Daily Countdown story (mockup v2, 2026-12-02) — ONE graphic, 1080x1920, 60 seconds.
+  8 slots on screen; at 0:02 every record lands at once, in A–Z order;
+  then the ranks are revealed #8 → #1 on the A–Z list; then the list re-sorts by rank;
+  then #1 is emphasised; then the Submit close.
+  Row: "Song Title" by @username   #4   (no handle = the artist name, no @)
+    ?t=SECONDS   freeze one frame        ?play=1  loop the 60 seconds
+    &song=2      the #1 MP3 is missing, #2's plays (the Now playing line names it)
+  Everything that must be read sits inside y 250–1580 (Instagram's bars).
+  The render is a pure function of t, so production can step it frame by frame.
+  v1 (the one-record-per-screen countdown) is story-v1.html.
+  PRODUCTION (2026-12-02): the mim-dev results job loads this page with window.__STORY set before
+  load — { drop, date: '12.04.26', song: <rank whose audio plays>, records: [{ rank, title, artist,
+  handle }] } (GET /api/social/daily-results, story.*) — then calls window.__render(t) per frame and
+  screenshots #c. 3 to 8 records; the reveal times stretch with the count. Without __STORY it shows
+  the placeholder day below.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Daily Countdown story</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Space+Mono:wght@400;700&display=block" rel="stylesheet">
+<style>
+:root{ --ground:#0E0C1A; --panel:#171328; --line:#2E2750; --ink:#EAE9F2; --dim:#9793B4; --green:#4BB749; --gold:#F5C518; }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ground)}
+#c{position:relative;width:1080px;height:1920px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:'Archivo',system-ui,sans-serif}
+.logo{position:absolute;left:80px;top:262px;height:34px}
+.date{position:absolute;right:80px;top:258px;font-family:'Space Mono',monospace;font-weight:700;font-size:30px;color:var(--dim)}
+.title{position:absolute;left:76px;top:316px;font-weight:900;font-size:98px;line-height:1;letter-spacing:-.05em;text-transform:uppercase;white-space:nowrap}
+.phase{position:absolute;left:80px;right:80px;top:448px;display:flex;justify-content:space-between;font-family:'Space Mono',monospace;font-weight:700;font-size:26px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.phase b{color:var(--green);font-weight:700}
+.row{position:absolute;left:80px;right:80px;height:100px;border-radius:8px;background:var(--panel);border:2px solid var(--line);overflow:hidden}
+.row.empty{background:transparent;border-style:dashed}
+.row .txt{position:absolute;left:28px;right:190px;top:50%;transform:translateY(-50%)}
+.row .t{font-weight:900;font-size:42px;line-height:1.05;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .a{font-family:'Space Mono',monospace;font-weight:700;font-size:26px;color:var(--dim);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .a i{font-style:normal;color:var(--ink)}
+.row .tag{display:none;font-family:'Space Mono',monospace;font-weight:700;font-size:26px;color:var(--gold);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+.rk{position:absolute;right:26px;top:50%;width:132px;height:70px;margin-top:-35px;border:2px dashed var(--line);border-radius:6px;transform:skewX(-13deg);display:flex;align-items:center;justify-content:center}
+.rk span{transform:skewX(13deg);font-weight:900;font-size:46px;letter-spacing:-.03em;color:var(--ground)}
+.rk.on{border:0;background:var(--green)}
+.rk.gold{background:var(--gold)}
+.row.flash{border-color:var(--green)}
+.row.top{border-color:var(--gold)}
+.row.top .tag{display:block}
+.now{position:absolute;left:80px;right:80px;top:1512px;font-family:'Space Mono',monospace;font-weight:700;font-size:26px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now b{color:var(--green)}
+.field{position:absolute;left:0;right:0;top:940px;bottom:0;background:var(--green);clip-path:polygon(0 249px,100% 0,100% 100%,0 100%)}
+.cta{position:absolute;left:80px;right:80px;top:1250px;color:var(--ground)}
+.cta .k{font-weight:900;font-size:84px;line-height:.9;letter-spacing:-.05em;text-transform:uppercase}
+.cta .u{font-family:'Space Mono',monospace;font-weight:700;font-size:40px;margin-top:20px}
+#c.close .now,#c.close .now b{color:var(--ground)}
+</style>
+</head>
+<body>
+<div id="c">
+  <img class="logo" src="../assets/makinit-logo-white.png" alt="Makin' It">
+  <div class="date" id="date"></div>
+  <div class="title">Daily Countdown</div>
+  <div class="phase"><span id="ph"></span><span id="ph2"></span></div>
+  <div id="rows"></div>
+  <div class="field" id="field"></div>
+  <div class="cta" id="cta"><div class="k">Submit your music for review</div><div class="u">makinitmag.com/review</div></div>
+  <div class="now" id="now"></div>
+</div>
+<script>
+const q = new URLSearchParams(location.search);
+// placeholder records, by RANK (not real artists)
+const S = window.__STORY || null;
+const R0 = [
+  { t: 'Know My Name',               ig: 'taliyahrae' },
+  { t: 'Same Side of the River',     ig: 'jaylenbrooksmusic' },
+  { t: 'Corner Store Gospel',        ig: 'kadenavery' },
+  { t: 'Midnight in Macon',          ig: 'deshawnmoore' },
+  { t: 'Paper Planes Over Detroit',  ig: 'nyla.james' },
+  { t: 'Gold Teeth, Silver Linings', name: 'Marcus Hill' },   // no Instagram: name, no @
+  { t: 'Run It Back',                ig: 'lilmaxx' },
+  { t: 'After the Rain',             ig: 'sierravance' },
+].map((r, i) => ({ ...r, rank: i + 1 }));
+// Production data: by rank, at most 8. A handle prints as @handle, else the artist's name, no @.
+const R = S ? S.records.slice().sort((a, b) => a.rank - b.rank).slice(0, 8)
+  .map((r, i) => ({ t: r.title || '—', ig: String(r.handle || '').replace(/^@/, ''), name: r.artist || '', rank: i + 1 })) : R0;
+const N = R.length;
+const AZ = [...R].sort((a, b) => a.t.localeCompare(b.t, 'en', { sensitivity: 'base' }));
+AZ.forEach((r, i) => r.az = i);
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const who = r => '<i>' + esc(r.ig ? '@' + r.ig : r.name) + '</i>';
+
+document.getElementById('date').textContent = S ? ((S.drop ? 'Drop #' + S.drop + ' · ' : '') + (S.date || '')) : 'Drop #' + (q.get('drop') || '82') + ' · 12.04.26';
+const song = R[Math.max(0, Math.min(N - 1, (+(S ? S.song : q.get('song')) || 1) - 1))];
+document.getElementById('now').innerHTML = '<b>▶ Now playing</b> “' + esc(song.t) + '” by ' + esc(song.ig ? '@' + song.ig : song.name);
+
+const host = document.getElementById('rows');
+AZ.forEach(r => {
+  r.el = document.createElement('div');
+  r.el.className = 'row';
+  r.el.innerHTML = '<div class="txt"><div class="tag">Top Track of the Day</div><div class="t">“' + esc(r.t) + '”</div><div class="a">by ' + who(r) + '</div></div><div class="rk"><span>#' + r.rank + '</span></div>';
+  host.appendChild(r.el);
+});
+
+// ---- the timeline (seconds) ----
+const TOP = 500, ROW = 112;
+const FILL0 = 2, FILL_STEP = 0;            // every song lands at once, A–Z, at 0:02
+const REV0 = 6, REV_STEP = 2;              // ranks #8 at 6 … #2 at 18, #1 at 21 (8 records)
+const ONE_AT = REV0 + (N - 2) * REV_STEP + 3;   // #1 a beat after #2
+const SORT0 = ONE_AT + 3;                  // re-sort by rank, staggered
+const EMPH0 = SORT0 + 3.5, EMPH1 = EMPH0 + 1.5;   // #1 grows
+const CLOSE0 = 54;                         // Submit close
+const BIG = 120;                           // extra height #1 takes
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const revealAt = r => r.rank === 1 ? ONE_AT : REV0 + (N - r.rank) * REV_STEP;
+
+// The largest size from max down to min at which the title fits its box on one line.
+function fitSize(node, max, min) {
+  const was = node.style.fontSize;
+  let fs = max;
+  for (; fs > min; fs -= 2) { node.style.fontSize = fs + 'px'; if (node.scrollWidth <= node.clientWidth + 1) break; }
+  node.style.fontSize = was;
+  return fs;
+}
+function render(t) {
+  const c = document.getElementById('c');
+  const empP = ease(clamp((t - EMPH0) / (EMPH1 - EMPH0)));
+  const closeP = clamp((t - CLOSE0) / .8);
+  AZ.forEach(r => {
+    const el = r.el, fillT = FILL0 + r.az * FILL_STEP, revT = revealAt(r);
+    const filled = t >= fillT, revealed = t >= revT;
+    // re-sort: #1 moves first, the rest follow 0.2s apart, 1.8s each
+    const sortP = ease(clamp((t - SORT0 - (r.rank - 1) * .2) / 1.8));
+    el.style.zIndex = 9 - r.rank;
+    // A–Z slot → rank slot; then everyone below #1 moves down while #1 grows
+    const yAZ = TOP + r.az * ROW, yRank = TOP + (r.rank - 1) * ROW + (r.rank > 1 ? BIG * empP : 0);
+    el.style.top = (yAZ + (yRank - yAZ) * sortP) + 'px';
+    const big = r.rank === 1 ? empP : 0;
+    el.style.height = (100 + BIG * big) + 'px';
+    // #1 grows to 72px, or as large as still fits its title on one line (long real titles)
+    if (r.rank === 1 && r.fit == null) r.fit = fitSize(el.querySelector('.t'), 72, 46);
+    el.querySelector('.t').style.fontSize = (42 + ((r.rank === 1 ? r.fit : 72) - 42) * big) + 'px';
+    el.classList.toggle('top', r.rank === 1 && t >= EMPH0);
+    // fill: slides in from the right
+    el.classList.toggle('empty', !filled);
+    const fp = clamp((t - fillT) / .45), txt = el.querySelector('.txt');
+    txt.style.opacity = filled ? fp : 0;
+    txt.style.transform = 'translate(' + (1 - ease(fp)) * 60 + 'px,-50%)';
+    // rank pop
+    const rk = el.querySelector('.rk'), rp = clamp((t - revT) / .35);
+    rk.classList.toggle('on', revealed);
+    rk.classList.toggle('gold', revealed && r.rank === 1);
+    rk.querySelector('span').style.opacity = revealed ? 1 : 0;
+    rk.style.transform = 'skewX(-13deg) scale(' + (revealed ? 1 + .35 * (1 - ease(rp)) * (r.rank === 1 ? 1.6 : 1) : 1) + ')';
+    el.classList.toggle('flash', revealed && t - revT < 1.2 && r.rank !== 1);
+    // close: everyone but #1 leaves
+    el.style.opacity = r.rank === 1 ? 1 : 1 - closeP;
+  });
+  const ph = document.getElementById('ph'), ph2 = document.getElementById('ph2');
+  if (t < REV0) { ph.innerHTML = 'Top ' + N + ' · <b>A–Z</b>'; ph2.textContent = ''; }
+  else if (t < SORT0) { const n = R.filter(r => t >= revealAt(r)).length; ph.innerHTML = 'Revealing <b>ranks</b>'; ph2.textContent = n ? '#' + (N + 1 - n) : ''; }
+  else { ph.innerHTML = 'Top ' + N + ' · <b>ranked</b>'; ph2.textContent = ''; }
+  document.querySelector('.phase').style.opacity = 1 - closeP;
+  c.classList.toggle('close', t >= CLOSE0);
+  document.getElementById('field').style.transform = 'translateY(' + (1 - ease(closeP)) * 1000 + 'px)';
+  document.getElementById('cta').style.opacity = clamp((t - CLOSE0 - .4) / .5);
+}
+
+window.__render = render;
+window.__ready = document.fonts.ready.then(() => Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))));
+const T = q.get('t');
+if (T != null) document.fonts.ready.then(() => render(+T));
+else if (q.get('play')) { const s = performance.now(); const tick = n => { render(((n - s) / 1000) % 60); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+else if (!S) document.fonts.ready.then(() => render(45));
+</script>
+</body>
+</html>

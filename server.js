@@ -2288,30 +2288,31 @@ function resultsPages(list, per) {
 // carousel); 'ar' is still the Top A&R carousel. Each set says which card type renders it.
 async function resultsCarouselData(session, set, { photo = true } = {}) {
   if (set === 'song') return countdownCarouselData(session);
-  const copy = RESULTS_COPY[set];
-  if (!copy) return null;
+  if (set !== 'ar') return null;
+  return topArPostData(session, { photo });
+}
+// The Top A&R POST (2026-12-02, operator-approved mockup public/brand/daily-results/post.html
+// ?slide=topar): ONE image of the day's #1 A&R — it replaced the Top 8 A&Rs carousel. Placement
+// only: name, @handle, city and the profile photo (the 1200px crop when they have one). Never
+// points, grade, email or phone. Same set key ('ar') and routes as the carousel it replaced, so
+// the console, the Asana task and the hosting carry on unchanged; it is simply one slide.
+async function topArPostData(session, { photo = true } = {}) {
   const day = await dailySetDate(session);
-  const date = withDropNo(day, dropNoOf(session));   // "#47 · 10.27.26" on the slides and captions
-  const rows = await db.all(
-    `SELECT p.name AS pname, u.name AS uname, u.instagram, u.location, u.photo_url, p.total_points AS pts
+  const dropNo = dropNoOf(session);
+  const date = withDropNo(day, dropNo);              // "#82 · 12.04.26"
+  const top = await db.get(
+    `SELECT p.name AS pname, u.name AS uname, u.instagram, u.location, u.photo_url, u.photo_large_url, p.total_points AS pts
        FROM participants p LEFT JOIN users u ON p.user_id = u.uid
       WHERE p.session_id = ? AND p.verified = 1 AND ${activeUserSql('u')}
-      ORDER BY pts DESC, p.created_at ASC LIMIT ?`, [session.id, RESULTS_MAX_ARS]);
-  if (!rows.length) return null;
-  const top = rows[0];
+      ORDER BY pts DESC, p.created_at ASC LIMIT 1`, [session.id]);
+  if (!top) return null;
   const ig = igClean(top.instagram);
-  const hero = { label: copy.label, title: top.uname || top.pname || 'A&R', sub: (top.location || '').trim(), subDim: true,
-    handle: ig ? '@' + ig : '', photo: photo ? await photoDataUri(top.photo_url) : null };
-  // `handle` rides along for the caption and the Asana notes; the slides print name and city.
-  const others = rows.slice(1).map((r, i) => ({ rank: String(i + 2).padStart(2, '0'), line1: r.uname || r.pname || 'A&R',
-    line2: (r.location || '').trim(), handle: igClean(r.instagram) ? '@' + igClean(r.instagram) : '' }));
-  const pages = resultsPages(others, shareCards.RESULTS_PER_SLIDE);
-  const total = 1 + pages.length + 1;
-  const slides = [{ set, slide: 1, total, date, kind: 'hero', hero }];
-  pages.forEach((rows, i) => slides.push({ set, slide: i + 2, total, date, kind: 'list', listLabel: copy.listLabel, rows,
-    footLeft: null }));
-  slides.push({ set, slide: total, total, date, kind: 'cta', cta: copy.cta });
-  return { set, card: 'resultsSlide', date, day, total, slides };
+  const name = top.uname || top.pname || 'A&R';
+  const handle = ig ? '@' + ig : '';
+  const city = (top.location || '').trim();
+  const pic = photo ? (await photoDataUri(top.photo_large_url)) || (await photoDataUri(top.photo_url)) : null;
+  const slides = [{ set: 'ar', slide: 1, total: 1, date, kind: 'topar', name, handle, city, photo: pic }];
+  return { set: 'ar', card: 'topArPost', date, day, dropNo, total: 1, top: { name, handle, city }, slides };
 }
 
 // ===== THE MAKIN' IT DAILY COUNTDOWN — the carousel that replaced the daily stream =====
@@ -2333,26 +2334,34 @@ const COUNTDOWN_MAX_RECORDS = 17;
 const COUNTDOWN_MAX_SLIDES = 10;
 const COUNTDOWN_SOLO = 3;                       // #3, #2, #1 always stand alone
 // Given n ranked records, the rank slides in posting order: [{ kind: 'rank', rank }] or
-// [{ kind: 'group', ranks: [lo..hi] }] for the grouped tail. Group sizes are as even as
-// possible, the bigger groups first (the lowest ranks), never over the designer's maximum.
+// [{ kind: 'group', ranks: [lo..hi] }] for the grouped tail.
+// SINCE 2026-12-02 (operator, approved mockup public/_mock-daily-results-posts.html): #3, #2 and
+// #1 always stand alone and everything below them rides ONE grouped slide (8 records → #8–#4 on
+// slide 2), so a day is six slides: cover · group · #3 · #2 · #1 · Submit Music. A bigger day
+// splits the tail into as few groups of at most COUNTDOWN_GROUP_MAX as it takes, the bigger
+// groups first (the lowest ranks). A lone #4 is a rank slide, not a group of one.
+const COUNTDOWN_GROUP_MAX = 5;
 function countdownSlidePlan(n) {
-  if (n + 3 <= COUNTDOWN_MAX_SLIDES) return Array.from({ length: n }, (_, i) => ({ kind: 'rank', rank: n - i }));
-  const rest = n - COUNTDOWN_SOLO;                                   // ranks n..4
-  const groups = Math.max(1, Math.ceil(rest / shareCards.CD_GROUP_MAX));
-  const base = Math.floor(rest / groups), extra = rest % groups;
+  const solo = Math.min(n, COUNTDOWN_SOLO);
+  const rest = n - solo;                                             // ranks n..4
   const out = [];
   let r = n;
-  for (let g = 0; g < groups; g++) {
-    const size = base + (g < extra ? 1 : 0);
-    const ranks = []; for (let k = 0; k < size; k++) ranks.push(r--);
-    out.push({ kind: 'group', ranks });
+  if (rest === 1) out.push({ kind: 'rank', rank: r-- });
+  else if (rest > 1) {
+    const groups = Math.ceil(rest / COUNTDOWN_GROUP_MAX);
+    const base = Math.floor(rest / groups), extra = rest % groups;
+    for (let g = 0; g < groups; g++) {
+      const size = base + (g < extra ? 1 : 0);
+      const ranks = []; for (let k = 0; k < size; k++) ranks.push(r--);
+      out.push({ kind: 'group', ranks });
+    }
   }
   for (; r >= 1; r--) out.push({ kind: 'rank', rank: r });
   return out;
 }
 async function countdownCarouselData(session) {
   const rows = await db.all(
-    `SELECT r.idx, r.song_title, r.song_artist, r.song_note, r.artist_instagram, r.room_average,
+    `SELECT r.id, r.idx, r.song_title, r.song_artist, r.song_note, r.artist_instagram, r.room_average,
             (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id) AS votes
        FROM rounds r
       WHERE r.session_id = ? AND r.status = 'ratified' AND r.room_average IS NOT NULL
@@ -2363,12 +2372,12 @@ async function countdownCarouselData(session) {
   const recs = rows.slice(0, COUNTDOWN_MAX_RECORDS).map((r, i) => {
     const m = /(?:IG|instagram)[:\s]+@?([A-Za-z0-9_.]+)/i.exec(r.song_note || '');
     const ig = igClean(r.artist_instagram) || (m ? igClean(m[1]) : null);
-    return { rank: i + 1, title: (r.song_title || '—').trim(), artist: (r.song_artist || '').trim(), handle: ig ? '@' + ig : '' };
+    return { rank: i + 1, roundId: r.id, title: (r.song_title || '—').trim(), artist: (r.song_artist || '').trim(), handle: ig ? '@' + ig : '' };
   });
   const day = await dailySetDate(session);
   const date = withDropNo(day, dropNoOf(session));   // "#47 · 10.27.26" on the slides and captions
   const n = recs.length;
-  const plan = countdownSlidePlan(n), total = plan.length + 3;
+  const plan = countdownSlidePlan(n), total = plan.length + 2;   // cover + the plan + Submit Music
   const byRank = Object.fromEntries(recs.map(r => [r.rank, r]));
   const slides = [{ slide: 1, total, date, kind: 'cover', count: n }];
   plan.forEach((p, i) => {
@@ -2379,8 +2388,10 @@ async function countdownCarouselData(session) {
         handles: rows.map(r => r.handle).filter(Boolean) });
     }
   });
-  slides.push({ slide: total - 1, total, date, kind: 'team' }, { slide: total, total, date, kind: 'cta' });
-  return { set: 'song', card: 'countdownSlide', date, day, total, records: recs, slides };
+  // The closing slide is the Submit Music ad (2026-12-02); it replaced the A&R Team and the
+  // retired tournament slides. share-cards still draws 'team' and 'cta' for older days' re-renders.
+  slides.push({ slide: total, total, date, kind: 'ad' });
+  return { set: 'song', card: 'countdownSlide', date, day, dropNo: dropNoOf(session), total, records: recs, slides };
 }
 // ---- A&R Daily → Asana task content (the route is /api/admin/daily/asana-task) ----
 const DAILY_ASANA_BUDGET_MS = 20000;   // inside Vercel's 30s, with room for the task create
@@ -2547,20 +2558,15 @@ function dailyAsanaNotes(rd, caption) {
     out.push('Collaborators are not tagged on a slide, and no one is tagged twice: Meta counts each handle once per post.',
       'Artists with no Instagram handle on file are not tagged or mentioned.', '');
   } else {
-    // Collab with the #1 A&R, tag the other seven (operator, 2026-10-03).
-    const hero = rd.slides[0].hero || {};
-    const once = handleOnce(new Set([TOP_AR_COLLAB.toLowerCase()]));
-    const heroHandle = hero.handle ? once([hero.handle])[0] : null;
-    const rest = once(rd.slides.filter(sl => sl.kind === 'list').flatMap(sl => sl.rows).map(r => r.handle).filter(Boolean));
-    // The house account is always a collaborator too (operator, 2026-10-03).
+    // One image since 2026-12-02: collab @TheAnRTeam and the #1 A&R (when they have a handle).
+    const top = rd.top || {};
+    const heroHandle = top.handle && top.handle.toLowerCase() !== TOP_AR_COLLAB.toLowerCase() ? top.handle : null;
     out.push('—', `Schedule in SocialBee from ${COUNTDOWN_FROM} to post at ${TOP_AR_POST_TIME} on ${rd.day || rd.date}.`);
-    out.push(heroHandle ? `Collab: invite ${TOP_AR_COLLAB} and ${heroHandle} (#1) as collaborators.`
-      : `Collab: invite ${TOP_AR_COLLAB} as a collaborator. The #1 A&R (${hero.title}) has no Instagram handle on file, so they are not a collaborator.`);
-    if (rest.length) out.push(`Tag the other top A&Rs: ${rest.join(', ')}`);
-    out.push('Collaborators are not tagged, and no one is tagged twice: Meta counts each handle once per post.',
-      'A&Rs with no Instagram handle on file are not tagged.', '');
+    out.push(heroHandle ? `Collab: invite ${TOP_AR_COLLAB} and ${heroHandle} (the Top A&R) as collaborators.`
+      : `Collab: invite ${TOP_AR_COLLAB} as a collaborator. The Top A&R (${top.name}) has no Instagram handle on file, so they are not a collaborator.`);
+    out.push('Check the handle is public on the day; a private or missing one is left off.', '');
   }
-  out.push('—', `Post the ${rd.total} attached slides in order as one Instagram carousel.`, 'Generated by The A&R Room.');
+  out.push('—', rd.total === 1 ? 'Post the attached image as one Instagram post.' : `Post the ${rd.total} attached slides in order as one Instagram carousel.`, 'Generated by The A&R Room.');
   return out.join('\n');
 }
 
@@ -2569,21 +2575,22 @@ function dailyAsanaNotes(rd, caption) {
 // their own slides and mentioned in comments, four to a comment (countdownComments). The caption
 // says what the post is and gives both asks. No scores here either.
 function countdownCarouselCaption(d) {
-  return [
-    `${DAILY_STREAM_NAME} — ${d.date}`,
-    '',
-    'The Makin’ It A&R Team rated the latest records from independent artists. Here is how they ranked, counted down to the Top Track of the Day. Swipe to see where each record placed.',
-    '',
-    // Operator, 2026-10-19 (the tournaments and their prizes are retired).
-    'Think you should be here? Submit for a report and a chance to be featured in the Makin’ It HOT 100.',
-    '',
-    // Comment keywords instead of links (operator's wording, 2026-10-02): a caption link is not
-    // clickable on Instagram. These two count toward the five-hashtag limit.
-    'Comment #REVIEW to Submit Music',
-    'Comment #ANR to join the A&R Team',
-    '',
-    COUNTDOWN_TAGS,
-  ].join('\n');
+  // Approved 2026-12-02 (public/_mock-daily-results-posts.html): keyword first line, the top 3
+  // by NAME (they are the post's collaborators; the caption still mentions no handles, see above),
+  // where the rest are, then the one ask. No hashtags (the global caption rules: campaign tags only).
+  const recs = d.records || [];
+  const n = recs.length;
+  const drop = d.dropNo ? `Drop #${d.dropNo}.` : `${d.date}.`;
+  const lines = [`The Daily Countdown: the top ${n} records from independent artists, ranked by the Makin’ It A&R Team. ${drop}`, ''];
+  for (const r of recs.slice(0, 3)) lines.push(`#${r.rank} “${r.title}”${r.artist ? ' by ' + r.artist : ''}`);
+  if (n > 3) {
+    const groups = (d.slides || []).filter(sl => sl.kind === 'group' || (sl.kind === 'rank' && sl.rank > 3));
+    const first = groups.length ? groups[0].slide : 2, last = groups.length ? groups[groups.length - 1].slide : 2;
+    const where = first === last ? `slide ${first}` : `slides ${first}–${last}`;
+    lines.push(n === 4 ? `#4 is on ${where}.` : `#4–#${n} are on ${where}.`);
+  }
+  lines.push('', 'Every artist gets a Track Report from the A&R Team. Comment #REVIEW to submit your music for a free review.');
+  return lines.join('\n');
 }
 // The artist mentions, posted as comments under the carousel: FOUR artists a comment so every
 // mention notifies, one line each in the operator's wording (2026-10-02) — "Follow all the
@@ -2608,7 +2615,7 @@ function countdownComments(d) {
 // The post caption: plain, the same names as the slides, handles where we have them.
 function resultsCaption(d) {
   if (d.card === 'countdownSlide') return countdownCarouselCaption(d);
-  const hero = d.slides[0].hero;
+  const hero = d.slides[0].hero || {};
   const lists = d.slides.filter(s => s.kind === 'list').flatMap(s => s.rows);
   const lines = [];
   if (d.set === 'song') {
@@ -2616,18 +2623,73 @@ function resultsCaption(d) {
     if (lists.length) lines.push('', 'Also played:', ...lists.map(r => `${r.rank}. ${r.line1}${r.line2 ? ' by ' + r.line2 : ''}`));
     lines.push('', 'Submit your music. Free review by The A&R Team.', shareCards.SUBMIT_URL);
   } else {
-    // The Top 8 by Instagram name, in placement order, NO points (operator, 2026-10-03). The
-    // #1 is the collab and the others are tagged, so the names ARE the mentions — eight is
-    // inside Instagram's ten. No handle on file = the display name, untagged.
-    const top8 = [{ title: hero.title, handle: hero.handle }, ...lists.map(r => ({ title: r.line1, handle: r.handle }))];
-    lines.push(`Top 8 A&Rs · ${d.date}`, '', ...top8.map((p, i) => `${i + 1}. ${p.handle || p.title}`));
-    // No points and no URL (operator, 2026-10-03): the one ask, in the operator's words.
-    // No prize since 2026-10-19; the A&R premise in the operator's words (2026-10-21).
-    lines.push('', 'Comment or DM "ANR" to join the A&R Team. The A&R Team powers the HOT 100 rankings and helps determine artists we potentially work with.', '', TOP_AR_TAGS);
+    // The Top A&R post (approved 2026-12-02); the closing line is the operator's own wording.
+    const t = d.top || {};
+    const drop = d.dropNo ? `Drop #${d.dropNo}.` : `${d.date}.`;
+    lines.push(`Top A&R on the Makin’ It A&R Team: ${t.name}. ${drop}`, '',
+      'A&Rs rate new music from independent artists and predict how the team will score it. The closest ears top the day.', '',
+      'Got a good ear for music? Prove it. Comment #ANR to apply for the A&R Team.');
     return lines.join('\n');
   }
   lines.push('', IG_TAGS);
   return lines.join('\n');
+}
+
+// ===== THE DAILY RESULTS POSTS FEED — what the mim-dev job schedules (2026-12-02) =====
+// One drop's three Instagram posts, ready to schedule: the 6-slide countdown carousel, the 60s
+// story video (built on mim-dev from story.* — public/brand/daily-results/story.html + an MP3) and
+// the Top A&R post. The collaborator and tag lists are decided HERE, once, under Meta's rules
+// (≤5 collaborators on slide 1, each handle once in the whole post): the countdown collabs
+// @TheAnRTeam + the top 3 artists, so the top-3 slides carry no tag, and every artist from #4
+// down with a handle is tagged on the grouped slide. The job still checks every handle is public
+// on the day and drops the ones that are not (they go stale).
+// THE SEAL: this carries ranks before the publish (the posts are scheduled the evening of the
+// close for 6 AM). It is behind SOCIAL_FEED_TOKEN only, never a public or player route.
+const STORY_MAX_RECORDS = 8;
+const TOP_AR_DELAY_MIN = 180;          // the Top A&R post goes 3 hours after the countdown (6 → 9 AM ET)
+async function dailySocialPlan(session, base) {
+  const song = await countdownCarouselData(session);
+  if (!song) return null;
+  const ar = await topArPostData(session, { photo: false });
+  const at = Number(session.results_at) || null;
+  const slideUrl = (set, n) => `${base}/api/social/daily-results/slide?s=${encodeURIComponent(session.id)}&set=${set}&slide=${n}`;
+  // Countdown collabs and tags
+  const once = handleOnce(new Set([COUNTDOWN_COLLAB.toLowerCase()]));
+  const collabs = [COUNTDOWN_COLLAB];
+  for (const r of song.records.filter(r => r.rank <= COUNTDOWN_COLLAB_TOP && r.handle)) collabs.push(...once([r.handle]));
+  const tags = song.slides.map(sl => {
+    if (sl.kind === 'group') return once(sl.handles || []);
+    if (sl.kind === 'rank' && sl.rank > COUNTDOWN_COLLAB_TOP && sl.handle) return once([sl.handle]);
+    return [];
+  });
+  const comments = countdownComments(song).comments;
+  // Story: the top 8 and every record's audio link in rank order; the job plays the first one
+  // that is a real audio file (#1's, else #2's …). DSP links are passed too; the job skips them.
+  const top = song.records.slice(0, STORY_MAX_RECORDS);
+  const plays = song.records.length ? await db.all(
+    `SELECT id, play_url FROM rounds WHERE id IN (${song.records.map(() => '?').join(',')})`, song.records.map(r => r.roundId)) : [];
+  const playOf = Object.fromEntries(plays.map(r => [r.id, r.play_url || null]));
+  const story = { drop: song.dropNo || null, date: song.date.replace(/^#\d+ · /, ''),
+    records: top.map(r => ({ rank: r.rank, title: r.title, artist: r.artist, handle: r.handle })),
+    audio: song.records.map(r => ({ rank: r.rank, url: playOf[r.roundId] || null })).filter(a => a.url) };
+  const arHandle = ar && ar.top.handle && ar.top.handle.toLowerCase() !== TOP_AR_COLLAB.toLowerCase() ? ar.top.handle : null;
+  return {
+    session: session.id, dropNo: song.dropNo || null, day: song.day, date: song.date,
+    state: session.async_state || null, publishAt: at,
+    countdown: { at, caption: resultsCaption(song), firstComment: comments[0] || null, comments,
+      collabs, tags, slides: song.slides.map(sl => slideUrl('song', sl.slide)) },
+    story: { at, ...story },
+    topAr: ar ? { at: at ? at + TOP_AR_DELAY_MIN * 60000 : null, caption: resultsCaption(ar),
+      collabs: [TOP_AR_COLLAB, ...(arHandle ? [arHandle] : [])], tags: [[]], slides: [slideUrl('ar', 1)], name: ar.top.name } : null,
+  };
+}
+function socialFeedAuth(req, res) {
+  const token = process.env.SOCIAL_FEED_TOKEN || '';
+  if (!token) { send(res, 503, { error: 'Social feed not configured (set SOCIAL_FEED_TOKEN)' }); return false; }
+  const given = (req.headers['x-social-token'] || '').toString();
+  const okTok = given.length === token.length && given.length > 0 && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token));
+  if (!okTok) { send(res, 401, { error: 'Bad token' }); return false; }
+  return true;
 }
 
 // The weekly winner posts (039) were RETIRED 2026-10-23 (operator: no weekly show, no prizes).
@@ -12331,6 +12393,33 @@ async function handleApi(req, res, url) {
     });
   }
 
+  // The results posts feed for the mim-dev scheduling job (SOCIAL_FEED_TOKEN). Default: the
+  // drop that publishes next — closed and tallied ('ratified'), not yet published. ?s=<id> or
+  // ?drop=<number> picks one.
+  if (p === '/api/social/daily-results' && method === 'GET') {
+    if (!socialFeedAuth(req, res)) return;
+    const sid = url.searchParams.get('s'), dropNo = parseInt(url.searchParams.get('drop') || '', 10);
+    const session = sid ? await db.get("SELECT * FROM sessions WHERE id = ? AND mode = 'async' AND deleted_at IS NULL", [sid])
+      : dropNo > 0 ? await db.get("SELECT * FROM sessions WHERE drop_no = ? AND mode = 'async' AND deleted_at IS NULL", [dropNo])
+      : await db.get("SELECT * FROM sessions WHERE mode = 'async' AND deleted_at IS NULL AND async_state = 'ratified' ORDER BY results_at ASC LIMIT 1", []);
+    if (!session) return send(res, 404, { error: 'No drop is waiting to publish' });
+    if (!['ratified', 'published'].includes(session.async_state)) return send(res, 409, { error: 'That drop has not been tallied yet', state: session.async_state || null });
+    const plan = await dailySocialPlan(session, publicBaseFromReq(req));
+    if (!plan) return send(res, 404, { error: 'Nothing to post for that drop' });
+    return send(res, 200, plan, { 'Cache-Control': 'private, no-store' });
+  }
+  if (p === '/api/social/daily-results/slide' && method === 'GET') {
+    if (!socialFeedAuth(req, res)) return;
+    const sid = url.searchParams.get('s');
+    const session = sid ? await db.get("SELECT * FROM sessions WHERE id = ? AND mode = 'async' AND deleted_at IS NULL", [sid]) : null;
+    if (!session || !['ratified', 'published'].includes(session.async_state)) return bad(res, 'Drop not found', 404);
+    const rd = await resultsCarouselData(session, url.searchParams.get('set') === 'ar' ? 'ar' : 'song');
+    const sl = rd && rd.slides.find(x => x.slide === (parseInt(url.searchParams.get('slide') || '1', 10) || 1));
+    if (!sl) return bad(res, 'No such slide', 404);
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' });
+    return res.end(await shareCards.renderPng(rd.card, sl));
+  }
+
   if (p === '/api/admin/daily/results-caption' && method === 'GET') {
     if (!(await platformAdmin(req))) return bad(res, 'Admin only', 403);
     const sid = url.searchParams.get('s');
@@ -13437,6 +13526,7 @@ module.exports._resultsCarouselData = resultsCarouselData;
 module.exports._countdownCarouselData = countdownCarouselData;
 module.exports._countdownComments = countdownComments;
 module.exports._countdownSlidePlan = countdownSlidePlan;
+module.exports._dailySocialPlan = dailySocialPlan;
 module.exports._dailyAsanaNotes = dailyAsanaNotes;
 module.exports._advanceDailyAsanaTasks = advanceDailyAsanaTasks;
 module.exports._dailyAsanaTaskName = dailyAsanaTaskName;
