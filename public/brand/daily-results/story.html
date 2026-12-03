@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Daily Countdown story (mockup v2, 2026-12-02) — ONE graphic, 1080x1920, 60 seconds.
-  8 slots on screen from the start; records fill them in A–Z order (full by 0:17);
+  8 slots on screen; at 0:02 every record lands at once, in A–Z order;
   then the ranks are revealed #8 → #1 on the A–Z list; then the list re-sorts by rank;
   then #1 is emphasised; then the Submit close.
   Row: "Song Title" by @username   #4   (no handle = the artist name, no @)
@@ -92,15 +92,15 @@ AZ.forEach(r => {
 
 // ---- the timeline (seconds) ----
 const TOP = 500, ROW = 112;
-const FILL0 = 2.5, FILL_STEP = 2;          // A–Z fill: 2.5, 4.5 … 16.5 → full by 17
-const REV0 = 20, REV_STEP = 2;             // ranks #8 at 20 … #2 at 32, #1 at 34.5
-const SORT0 = 37;                          // re-sort by rank, staggered, done by 40.2
-const EMPH0 = 40.5, EMPH1 = 42;            // #1 grows
+const FILL0 = 2, FILL_STEP = 0;            // every song lands at once, A–Z, at 0:02
+const REV0 = 6, REV_STEP = 3;              // ranks #8 at 6 … #2 at 24, #1 at 28
+const SORT0 = 31;                          // re-sort by rank, staggered, done by 34.2
+const EMPH0 = 34.5, EMPH1 = 36;            // #1 grows
 const CLOSE0 = 54;                         // Submit close
 const BIG = 120;                           // extra height #1 takes
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-const revealAt = r => r.rank === 1 ? 34.5 : REV0 + (8 - r.rank) * REV_STEP;
+const revealAt = r => r.rank === 1 ? 28 : REV0 + (8 - r.rank) * REV_STEP;
 
 function render(t) {
   const c = document.getElementById('c');
@@ -135,7 +135,7 @@ function render(t) {
     el.style.opacity = r.rank === 1 ? 1 : 1 - closeP;
   });
   const ph = document.getElementById('ph'), ph2 = document.getElementById('ph2');
-  if (t < REV0) { ph.innerHTML = 'Top 8 · <b>A–Z</b>'; ph2.textContent = AZ.filter(r => t >= FILL0 + r.az * FILL_STEP).length + ' of 8'; }
+  if (t < REV0) { ph.innerHTML = 'Top 8 · <b>A–Z</b>'; ph2.textContent = ''; }
   else if (t < SORT0) { const n = R.filter(r => t >= revealAt(r)).length; ph.innerHTML = 'Revealing <b>ranks</b>'; ph2.textContent = n ? '#' + (9 - n) : ''; }
   else { ph.innerHTML = 'Top 8 · <b>ranked</b>'; ph2.textContent = ''; }
   document.querySelector('.phase').style.opacity = 1 - closeP;
