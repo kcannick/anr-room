@@ -113,6 +113,14 @@ const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const revealAt = r => r.rank === 1 ? ONE_AT : REV0 + (N - r.rank) * REV_STEP;
 
+// The largest size from max down to min at which the title fits its box on one line.
+function fitSize(node, max, min) {
+  const was = node.style.fontSize;
+  let fs = max;
+  for (; fs > min; fs -= 2) { node.style.fontSize = fs + 'px'; if (node.scrollWidth <= node.clientWidth + 1) break; }
+  node.style.fontSize = was;
+  return fs;
+}
 function render(t) {
   const c = document.getElementById('c');
   const empP = ease(clamp((t - EMPH0) / (EMPH1 - EMPH0)));
@@ -128,7 +136,9 @@ function render(t) {
     el.style.top = (yAZ + (yRank - yAZ) * sortP) + 'px';
     const big = r.rank === 1 ? empP : 0;
     el.style.height = (100 + BIG * big) + 'px';
-    el.querySelector('.t').style.fontSize = (42 + 30 * big) + 'px';
+    // #1 grows to 72px, or as large as still fits its title on one line (long real titles)
+    if (r.rank === 1 && r.fit == null) r.fit = fitSize(el.querySelector('.t'), 72, 46);
+    el.querySelector('.t').style.fontSize = (42 + ((r.rank === 1 ? r.fit : 72) - 42) * big) + 'px';
     el.classList.toggle('top', r.rank === 1 && t >= EMPH0);
     // fill: slides in from the right
     el.classList.toggle('empty', !filled);
