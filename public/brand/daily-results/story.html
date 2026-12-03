@@ -93,14 +93,14 @@ AZ.forEach(r => {
 // ---- the timeline (seconds) ----
 const TOP = 500, ROW = 112;
 const FILL0 = 2, FILL_STEP = 0;            // every song lands at once, A–Z, at 0:02
-const REV0 = 6, REV_STEP = 3;              // ranks #8 at 6 … #2 at 24, #1 at 28
-const SORT0 = 31;                          // re-sort by rank, staggered, done by 34.2
-const EMPH0 = 34.5, EMPH1 = 36;            // #1 grows
+const REV0 = 6, REV_STEP = 2;              // ranks #8 at 6 … #2 at 18, #1 at 21
+const SORT0 = 24;                          // re-sort by rank, staggered, done by 27.2
+const EMPH0 = 27.5, EMPH1 = 29;            // #1 grows
 const CLOSE0 = 54;                         // Submit close
 const BIG = 120;                           // extra height #1 takes
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-const revealAt = r => r.rank === 1 ? 28 : REV0 + (8 - r.rank) * REV_STEP;
+const revealAt = r => r.rank === 1 ? 21 : REV0 + (8 - r.rank) * REV_STEP;
 
 function render(t) {
   const c = document.getElementById('c');
