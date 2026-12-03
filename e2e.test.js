@@ -50,7 +50,9 @@ async function startVoting(sessionId, headers, minutes = 5) {
   // server.js only auto-listens when run directly; when required (here, and on
   // Vercel) we drive init + listen ourselves.
   await server.ensureInit();
-  await new Promise((res) => server.listen(3999, res));
+  // A slow machine leaves gaps longer than Node's 5s keep-alive between requests; fetch then reuses a
+  // socket the server just closed and the suite dies on ECONNRESET. Keep sockets open for the run.
+  await new Promise((res) => { const h = server.listen(3999, res); h.keepAliveTimeout = 120000; h.headersTimeout = 121000; });
 
   // Session creation is invite-only (host|admin). Establish the platform admin up front
   // (admin@test.com = ADMIN_EMAIL) and route all test session-creation through it. BOOTH
