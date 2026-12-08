@@ -2518,7 +2518,21 @@ let dlEditRound = null;              // the record open in the fix dialog
 
 // Where the console lands after login. A&R Daily for the platform admin; the room picker
 // for a host, who has no drops to run.
+// The console is for hosts and the platform admin. Any A&R can sign in with an email code,
+// so a player used to land on an empty room picker with a New room button the server then
+// refused. Turn them away at the door instead, and drop the token they just got.
+const hasConsoleAccess=()=>!!(ME&&(ME.role==='admin'||ME.role==='host'));
+async function refuseConsole(){
+  const email=ME?ME.email:'';
+  try{await api('/api/auth/logout',{});}catch(e){}
+  AUTHTOK=null;ME=null;localStorage.removeItem('rt_auth_token');
+  $('#who').textContent='';
+  showScreen('login');
+  $('#loginStep2').classList.add('hide');$('#loginStep1').classList.remove('hide');
+  $('#loginErr').textContent=(email?email+' does':'This account does')+" not have access to the host console. To rate records, go to anr.makinitmag.com/daily.";
+}
 async function landing(){
+  if(!hasConsoleAccess()) return refuseConsole();
   if(!isAdmin()) return openPicker();
   await loadSeriesCache();          // the drop's series is named, not printed as an id
   if(await dlOpenFromLink()) return;
@@ -7590,7 +7604,7 @@ async function startup(){
       // default screen. THE DEFAULT IS A&R DAILY for the platform admin — that is where the
       // operator's attention goes every day, versus the live show once a week. A host has no
       // drops (and /daily/status is platform-admin only), so they still land on their rooms.
-      if(SID){boot();}else{ await landing(); }
+      if(SID&&hasConsoleAccess()){boot();}else{ await landing(); }
       maybeShowHostIntro();
       return;
     }catch(e){ // token invalid/expired
