@@ -1815,6 +1815,67 @@ function elementTrackPage(d) {
   return h({ position: 'relative', display: 'flex', width: W0, height: H0, background: RECAP.bg }, [...header, content, foot]);
 }
 
+// ---- INDIE vs INDUSTRY: the weekly combined Top 8 (operator, 2026-12-08) ----
+// One list for the week, indie and industry records ranked together on the room average, each
+// tagged; the headline counts the sides. Indie = signal green (our artists), Industry = contest
+// purple (the other side of a head-to-head), gold on #1 only. RANK ONLY, like every public
+// record graphic: no score, average or vote count. Industry records were rated blind, so a
+// placing means the music placed. Mockup: public/brand/indie-industry/top8.html.
+const INDIE_TOP8_COPY = { series: 'Indie vs Industry · Top 8', indie: 'Indie', industry: 'Industry' };
+const PURPLE = '#6d5fe0', PURPLE_INK = '#b3aaf5';
+function indieSideBlock(n, label, filled) {
+  return h({ display: 'flex', flexGrow: 1, flexBasis: 0, height: 110, borderRadius: 8, alignItems: 'center', paddingLeft: 34,
+    transform: `skewX(${SKEW}deg)`, background: filled ? RECAP.green : 'transparent', border: filled ? 'none' : `3px solid ${PURPLE}`,
+    marginRight: filled ? 18 : 0 }, [
+    row({ transform: `skewX(${-SKEW}deg)`, alignItems: 'flex-end' }, [
+      text({ fontFamily: MONO, fontWeight: 700, fontSize: 84, lineHeight: 1, letterSpacing: -3, color: filled ? RECAP.bg : PURPLE_INK, ...NOWRAP }, String(n)),
+      text(RES_DISPLAY(40, filled ? RECAP.bg : RECAP.fg, { textTransform: 'uppercase', letterSpacing: -1, marginLeft: 18, marginBottom: 8 }), label),
+    ]),
+  ]);
+}
+function elementIndieTop8(d) {
+  const rows = (d.rows || []).slice(0, 8);
+  const nI = rows.filter(r => r.side !== 'industry').length, nE = rows.length - nI;
+  const top = 372, bottom = 1100, rowH = Math.floor((bottom - top) / Math.max(rows.length, 1));
+  const kids = [
+    h({ position: 'absolute', left: 80, top: 80, display: 'flex' }, [{ type: 'img', props: { src: logoDataUri(), style: { height: 34 } } }]),
+    text({ position: 'absolute', right: 80, top: 78, fontFamily: MONO, fontWeight: 700, fontSize: 30, lineHeight: 1.2, color: RECAP.dim, ...NOWRAP }, d.date || ''),
+    text(RES_DISPLAY(58, RECAP.fg, { position: 'absolute', left: 80, top: 142, textTransform: 'uppercase' }), INDIE_TOP8_COPY.series),
+    row({ position: 'absolute', left: 90, top: 226, width: 900 }, [
+      indieSideBlock(nI, INDIE_TOP8_COPY.indie, true),
+      indieSideBlock(nE, INDIE_TOP8_COPY.industry, false),
+    ]),
+  ];
+  rows.forEach((r, i) => {
+    const y = top + i * rowH;
+    const industry = r.side === 'industry';
+    const W = 560;
+    const title = clip(r.title || '—', 60);
+    let fs = 38; while (fs > 26 && title.length * fs * 0.56 > W) fs -= 2;
+    const first = i === 0;
+    if (i > 0) kids.push(h({ position: 'absolute', left: 80, top: y, width: 920, height: 2, background: RECAP.line }, ''));
+    kids.push(row({ position: 'absolute', left: 80, top: y, width: 920, height: rowH }, [
+      row({ width: 118, flexShrink: 0, alignItems: 'flex-start' }, [
+        text({ fontFamily: MONO, fontWeight: 700, fontSize: 28, lineHeight: 1, color: first ? RESULTS_GOLD : RECAP.green, marginTop: 4 }, '#'),
+        text({ fontFamily: MONO, fontWeight: 700, fontSize: 58, lineHeight: 1, letterSpacing: -2, color: first ? RESULTS_GOLD : RECAP.fg }, String(r.rank || i + 1)),
+      ]),
+      col({ width: W, flexShrink: 0, marginLeft: 22 }, [
+        text(RES_DISPLAY(fs, RECAP.fg, { letterSpacing: -1, ...NOWRAP }), clip(title, Math.floor(W / (fs * 0.56)))),
+        row({ marginTop: 6 }, [
+          text({ fontFamily: DISPLAY, fontWeight: 700, fontSize: 24, color: RECAP.fg, ...NOWRAP }, clip(r.artist || '', 26)),
+          r.handle ? text({ fontFamily: MONO, fontWeight: 700, fontSize: 21, color: RECAP.dim, marginLeft: 14, ...NOWRAP }, clip('@' + r.handle, 24)) : text({}, ''),
+        ]),
+      ]),
+      h({ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 170, height: 44, marginLeft: 50, borderRadius: 5,
+        transform: `skewX(${SKEW}deg)`, background: industry ? 'transparent' : RECAP.green, border: industry ? `2px solid ${PURPLE}` : 'none' }, [
+        text({ fontFamily: MONO, fontWeight: 700, fontSize: 20, letterSpacing: 2, textTransform: 'uppercase', color: industry ? PURPLE_INK : RECAP.bg,
+          transform: `skewX(${-SKEW}deg)`, ...NOWRAP }, industry ? INDIE_TOP8_COPY.industry : INDIE_TOP8_COPY.indie),
+      ]),
+    ]));
+  });
+  return h({ position: 'relative', display: 'flex', width: 1080, height: 1350, background: RECAP.bg }, [...kids, ...countdownStrip()]);
+}
+
 function element(type, data = {}) {
   const showNumbers = !!data.showNumbers;
   if (type === 'score') return frame({ title: 'A&R Record', sub: data.session || null, body: bodyScore(data) });
@@ -1830,6 +1891,7 @@ function element(type, data = {}) {
   if (type === 'gradeStatsStory') return elementGradeStats(data, true);
   if (type === 'countdownSlide') return elementCountdownSlide(data);
   if (type === 'topArPost') return elementTopArPost(data);
+  if (type === 'indieTop8') return elementIndieTop8(data);
   if (type === 'winnerPost') return elementWinnerPost(data);
   if (type === 'tournamentFeed') return elementTournamentPortrait(data, false);
   if (type === 'tournamentStory') return elementTournamentPortrait(data, true);
@@ -1847,6 +1909,7 @@ function sizeOf(type) {
   if (type === 'resultsSlide') return RESULTS_SIZE;
   if (type === 'countdownSlide') return COUNTDOWN_SIZE;
   if (type === 'topArPost') return COUNTDOWN_SIZE;
+  if (type === 'indieTop8') return COUNTDOWN_SIZE;
   if (type === 'chartSlide') return CHART_SIZE;
   if (type === 'winnerPost') return WINNER_SIZE;
   if (type === 'trackPage') return TRACK_SIZE;
@@ -1866,4 +1929,4 @@ async function renderPng(type, data, outWidth) {
   return png;
 }
 
-module.exports = { CD_GROUP_MAX, TOPAR_COPY, renderPng, element, sizeOf, GRADE_SIZES, GRADE_COPY, W, H, CHART_BANDS, CHART_SCALE_MAX, SUBMIT_URL, JOIN_URL, RESULTS_PER_SLIDE, COUNTDOWN_SIZE, COUNTDOWN_COPY, CHART_SIZE, CHART_COPY, TRACK_SIZE, TRACK_TAG, WINNER_SIZE, TOURNAMENT_SIZES };
+module.exports = { INDIE_TOP8_COPY, CD_GROUP_MAX, TOPAR_COPY, renderPng, element, sizeOf, GRADE_SIZES, GRADE_COPY, W, H, CHART_BANDS, CHART_SCALE_MAX, SUBMIT_URL, JOIN_URL, RESULTS_PER_SLIDE, COUNTDOWN_SIZE, COUNTDOWN_COPY, CHART_SIZE, CHART_COPY, TRACK_SIZE, TRACK_TAG, WINNER_SIZE, TOURNAMENT_SIZES };

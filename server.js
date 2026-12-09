@@ -28,6 +28,7 @@ const realtime = require('./realtime');
 const { roomAverage, rankVotes, roomSplitA, rankBinaryVotes, roundAccuracy, gradeForAccuracy, accuracyPoints, tierForError } = require('./scoring');
 const shareCards = require('./share-cards');
 const trackReport = require('./track-report');
+const spotify = require('./spotify');
 const { consensusRanking, scoreEntry, rankEntries, validatePicks } = require('./sidebet');
 
 const PORT = process.env.PORT || 3000;
@@ -3006,8 +3007,10 @@ async function asyncPlayerState(participant, session, count, opts = {}) {
   const results = Number(session.results_at) || 0;
 
   const rows = await db.all(
+    // artist_side is read for the running order ONLY (Industry / Indie alternate). It is never
+    // copied onto a queue item: industry records are rated blind (057).
     `SELECT id, idx, song_title, song_artist, artist_note, play_url, artist_instagram, artist_profile_url,
-            song_stage, uses_ai, status
+            song_stage, uses_ai, status, artist_side
        FROM rounds WHERE session_id = ? AND status IN ('voting','closed','ratified') ORDER BY idx ASC`,
     [session.id]);
   const total = rows.length;
@@ -5196,8 +5199,65 @@ function normalizeDropSong(raw, i) {
     stage: songStageOf(raw.stage),
     usesAi: usesAiOf(raw.usesAi ?? raw.uses_ai),
     hot100: hot100Of(raw.hot100),
+    // INDIE vs INDUSTRY (057). 'industry' only when the console says so (a Spotify fast-add of
+    // a known record); every push from the review site is a submission, so ''.
+    side: artistSideOf(raw.side ?? raw.artistSide),
+    coverUrl: cleanUrl(raw.coverUrl || raw.cover_url),
   } };
 }
+
+// The Instagram handle last used for an artist (Spotify carries none), so a known artist's
+// handle is typed once. Matched case-blind on the full credit, then the first artist. Admin-
+// triggered only (the Spotify lookup): a scan of rounds is fine on a button, never on a poll.
+async function rememberedInstagram(track) {
+  const names = [...new Set([track.artist, track.primaryArtist].map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
+  if (!names.length) return { instagram: null };
+  const row = await db.get(
+    `SELECT artist_instagram, song_artist, created_at FROM rounds
+      WHERE LOWER(song_artist) IN (${names.map(() => '?').join(',')}) AND COALESCE(artist_instagram, '') <> ''
+      ORDER BY created_at DESC LIMIT 1`, names);
+  const ig = row ? igClean(row.artist_instagram) : null;
+  return ig ? { instagram: ig, instagramFrom: { artist: row.song_artist, at: Number(row.created_at) || null } } : { instagram: null };
+}
+
+// The weekly Indie vs Industry Top 8, off weeklyReportData's ranking. date = "MM.DD–MM.DD".
+function indieTop8Data(data) {
+  const rows = (data.songs || []).slice(0, 8).map((r, i) => ({ rank: i + 1, title: r.title, artist: r.artist, handle: r.ig || null,
+    side: r.side === 'industry' ? 'industry' : 'indie' }));
+  const md = (day) => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(day || ''); return m ? `${m[1]}.${m[2]}` : ''; };
+  const start = data.week && data.week.start;
+  const date = start ? `${md(start)}–${md(etNextDay(start, 6))}` : '';
+  const industry = rows.filter(r => r.side === 'industry').length;
+  return { date, rows, counts: { indie: rows.length - industry, industry } };
+}
+// Caption per the caption rules: the keyword in plain words on the first line, a comment
+// keyword instead of a link, @handles for the 8 (under Instagram's 10-mention limit), no
+// topic hashtags. Rank only.
+function indieTop8Caption(d) {
+  const { indie, industry } = d.counts;
+  const lines = [
+    `Indie vs Industry: the Top 8 records of the week, rated blind by the Makin’ It A&R Team.`,
+    `${indie} independent ${indie === 1 ? 'artist' : 'artists'} and ${industry} industry ${industry === 1 ? 'record' : 'records'} made this week’s Top 8 (${d.date}).`,
+    '',
+    ...d.rows.map(r => `${r.rank}. ${r.title}${r.artist ? ', ' + r.artist : ''}${r.handle ? ' @' + r.handle : ''} · ${r.side === 'industry' ? 'Industry' : 'Indie'}`),
+    '',
+    'Independent artists: Comment #REVIEW to submit your music for a free review by the A&R Team.',
+  ];
+  return lines.join('\n');
+}
+
+// The two sides of a daily drop (057). '' is independent (and every row from before the
+// column); 'industry' is a known record from an established artist. Rated BLIND: the side
+// never reaches a player while the drop is open.
+function artistSideOf(v) {
+  const s = (v == null ? '' : String(v)).trim().toLowerCase();
+  return s === 'industry' || s === 'established' ? 'industry' : '';
+}
+const isIndustry = (r) => String((r && r.artist_side) || '') === 'industry';
+// SQL: a record whose ARTIST we may contact (Track Report, heads-up, live call, Brevo, leads).
+// A reference/off-charts record and an industry record are both out: neither artist submitted.
+const ARTIST_REACHABLE_SQL = (a) =>
+  `COALESCE(${a}.is_reference, 0) = 0 AND COALESCE(${a}.artist_side, '') <> 'industry'`;
 
 // The submit form's answers, normalized. Anything unrecognized reads as unanswered ('')
 // rather than failing the day — the caller warns so Drupal can see it.
@@ -5309,22 +5369,24 @@ async function stageDailyDrop(res, body) {
     // Cold and unplayed: replace the record set in place (newest push wins, the same rule
     // 031/032 apply to a single staged record — here applied to the batch).
     await db.tx(async (tx) => {
-      await tx.run('DELETE FROM rounds WHERE session_id = ? AND COALESCE(is_reference, 0) = 0', [existing.id]);
+      // Hand-added records survive a re-push: reference/off-charts ones and industry ones (057) —
+      // the review site pushes submissions only and knows nothing of either.
+      await tx.run("DELETE FROM rounds WHERE session_id = ? AND COALESCE(is_reference, 0) = 0 AND COALESCE(artist_side, '') <> 'industry'", [existing.id]);
       let i = 0;
       for (const s of recs) {
         i++;
         await tx.run(
           `INSERT INTO rounds (id, session_id, idx, queue_pos, poll_type, song_title, song_artist, song_note,
              giveaway, artist_email, artist_phone, artist_note, play_url, artist_instagram,
-             artist_profile_url, ingest_ref, ingest_url, scout_drupal_uid, is_reference, support_cents, song_stage, uses_ai, hot100, status, opens_at, closes_at, created_at)
-           VALUES (?,?,?,?, 'rating', ?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
+             artist_profile_url, ingest_ref, ingest_url, scout_drupal_uid, is_reference, support_cents, song_stage, uses_ai, hot100, artist_side, cover_url, status, opens_at, closes_at, created_at)
+           VALUES (?,?,?,?, 'rating', ?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
           [id(9), existing.id, i, i, s.title, s.artist || '', s.instagram ? ('IG: @' + s.instagram) : '',
            s.email, s.phone, s.note, s.playUrl, s.instagram, s.profileUrl, s.ref, s.url, s.scoutUid, s.isReference || 0, s.supportCents,
-           s.stage || '', s.usesAi || '', s.hot100 === 0 ? 0 : 1,
+           s.stage || '', s.usesAi || '', s.hot100 === 0 ? 0 : 1, s.side || '', s.coverUrl || null,
            existing.window_opens_at, existing.window_closes_at, now()]);
       }
       const kept = await tx.all(
-        "SELECT id FROM rounds WHERE session_id = ? AND COALESCE(is_reference,0) = 1 ORDER BY idx ASC", [existing.id]);
+        "SELECT id FROM rounds WHERE session_id = ? AND (COALESCE(is_reference,0) = 1 OR COALESCE(artist_side,'') = 'industry') ORDER BY idx ASC", [existing.id]);
       let k = recs.length;
       for (const r of kept) { k++; await tx.run('UPDATE rounds SET idx = ?, queue_pos = ? WHERE id = ?', [k, k, r.id]); }
       if (seriesId && !existing.series_id) await tx.run('UPDATE sessions SET series_id = ? WHERE id = ?', [seriesId, existing.id]);
@@ -5396,11 +5458,11 @@ async function createAsyncDrop({ day, name, seriesId, songs, opensAt, closesAt, 
       await tx.run(
         `INSERT INTO rounds (id, session_id, idx, queue_pos, poll_type, song_title, song_artist, song_note,
            giveaway, artist_email, artist_phone, artist_note, play_url, artist_instagram,
-           artist_profile_url, ingest_ref, ingest_url, scout_drupal_uid, is_reference, support_cents, song_stage, uses_ai, hot100, status, opens_at, closes_at, created_at)
-         VALUES (?,?,?,?, 'rating', ?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
+           artist_profile_url, ingest_ref, ingest_url, scout_drupal_uid, is_reference, support_cents, song_stage, uses_ai, hot100, artist_side, cover_url, status, opens_at, closes_at, created_at)
+         VALUES (?,?,?,?, 'rating', ?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
         [id(9), sid, i, i, s.title, s.artist || '', s.instagram ? ('IG: @' + s.instagram) : '',
          s.email, s.phone, s.note, s.playUrl, s.instagram, s.profileUrl, s.ref, s.url, s.scoutUid, s.isReference || 0, s.supportCents,
-           s.stage || '', s.usesAi || '', s.hot100 === 0 ? 0 : 1, wo, wc, ts]);
+           s.stage || '', s.usesAi || '', s.hot100 === 0 ? 0 : 1, s.side || '', s.coverUrl || null, wo, wc, ts]);
     }
   });
   return { sessionId: sid, day, rounds: songs.length, opensAt: wo, closesAt: wc, streamAt: sa, resultsAt: rp };
@@ -5432,11 +5494,11 @@ async function addDropRound(session, s) {
   await db.run(
     `INSERT INTO rounds (id, session_id, idx, queue_pos, poll_type, song_title, song_artist, song_note,
        giveaway, artist_email, artist_phone, artist_note, play_url, artist_instagram,
-       artist_profile_url, ingest_ref, ingest_url, scout_drupal_uid, is_reference, support_cents, song_stage, uses_ai, hot100, status, opens_at, closes_at, created_at)
-     VALUES (?,?,?,?, 'rating', ?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
+       artist_profile_url, ingest_ref, ingest_url, scout_drupal_uid, is_reference, support_cents, song_stage, uses_ai, hot100, artist_side, cover_url, status, opens_at, closes_at, created_at)
+     VALUES (?,?,?,?, 'rating', ?,?,?, '', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?,?,?)`,
     [rid, session.id, idx, idx, s.title, s.artist || '', s.instagram ? ('IG: @' + s.instagram) : '',
      s.email, s.phone, s.note, s.playUrl, s.instagram, s.profileUrl, s.ref, s.url, s.scoutUid, s.isReference || 0, s.supportCents,
-           s.stage || '', s.usesAi || '', s.hot100 === 0 ? 0 : 1,
+           s.stage || '', s.usesAi || '', s.hot100 === 0 ? 0 : 1, s.side || '', s.coverUrl || null,
      session.window_opens_at, session.window_closes_at, ts]);
   const n = Number((await db.get('SELECT COUNT(*) AS c FROM rounds WHERE session_id = ?', [session.id])).c) || 0;
   return { ok: true, created: false, sessionId: session.id, day: session.drop_day, roundId: rid, idx, rounds: n };
@@ -5752,7 +5814,7 @@ async function weeklyReportData(day, opts = {}) {
   const rows = await db.all(
     `SELECT r.id, r.idx, r.session_id, r.song_title, r.song_artist, r.artist_instagram,
             r.song_note, r.play_url, r.room_average, r.support_cents,
-            r.ingest_url, r.artist_profile_url,
+            r.ingest_url, r.artist_profile_url, r.artist_side,
             (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id AND v.taste IS NOT NULL) AS votes
        FROM rounds r
       WHERE r.session_id IN (${ph}) AND r.status = 'ratified'
@@ -5781,6 +5843,8 @@ async function weeklyReportData(day, opts = {}) {
       score: Number(r.room_average), votes: Number(r.votes) || 0,
       support_cents: supportCentsOf(r),
       top_supporter: topCents != null && supportCentsOf(r) === topCents,
+      // Indie vs Industry (057): the weekly Top 8 is ONE list, each record tagged.
+      side: isIndustry(r) ? 'industry' : 'indie',
     };
   });
   // Ties: more voters wins (a bigger room agreeing is the stronger result), then the earlier
@@ -5889,7 +5953,26 @@ function asyncQueueOrder(seedKey, sessionId, rounds) {
     const j = r % bound;
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-  return arr;
+  return interleaveSides(arr);
+}
+
+// INDIE vs INDUSTRY running order (operator, 2026-12-08): the two sides ALTERNATE, industry
+// first, and when one side is smaller it is SPREAD EVENLY through the drop rather than run out
+// halfway (4 industry + 8 indie = E I I E I I E I I E I I; 8 + 4 = E E I E E I …). Each side
+// keeps the A&R's own shuffled order, so two A&Rs still start on different records. A day with
+// one side only comes back untouched — the order every drop before 057 already had.
+function interleaveSides(arr) {
+  const E = arr.filter(isIndustry), I = arr.filter(r => !isIndustry(r));
+  if (!E.length || !I.length) return arr;
+  const N = arr.length, out = new Array(N).fill(null);
+  if (E.length <= I.length) {
+    for (let k = 0; k < E.length; k++) out[Math.floor(k * N / E.length)] = E[k];
+    let j = 0; for (let x = 0; x < N; x++) if (!out[x]) out[x] = I[j++];
+  } else {
+    for (let k = 0; k < I.length; k++) out[Math.floor((k + 1) * N / I.length) - 1] = I[k];
+    let j = 0; for (let x = 0; x < N; x++) if (!out[x]) out[x] = E[j++];
+  }
+  return out;
 }
 
 // The two sections under the report (operator, 2026-11-17). ONE big ask per email, and in the
@@ -6025,7 +6108,7 @@ const ARTIST_ELIGIBLE_SQL = `
   SELECT r.* FROM rounds r
    WHERE r.session_id = ? AND r.status = 'ratified' AND r.room_average IS NOT NULL
      AND COALESCE(r.poll_type,'rating') <> 'binary'
-     AND COALESCE(r.is_reference, 0) = 0
+     AND ${ARTIST_REACHABLE_SQL('r')}
      AND EXISTS (SELECT 1 FROM votes v WHERE v.round_id = r.id AND v.taste IS NOT NULL)
    ORDER BY r.idx ASC`;
 
@@ -6151,7 +6234,7 @@ async function dailyStreamUrl() {
 const ARTIST_ALL_RECORDS_SQL = `
   SELECT r.* FROM rounds r
    WHERE r.session_id = ? AND COALESCE(r.poll_type,'rating') <> 'binary'
-     AND COALESCE(r.is_reference, 0) = 0
+     AND ${ARTIST_REACHABLE_SQL('r')}
    ORDER BY r.idx ASC`;
 async function enqueueArtistHeadsups(sessionId, { all = false } = {}) {
   const rounds = await db.all(all ? ARTIST_ALL_RECORDS_SQL : ARTIST_ELIGIBLE_SQL, [sessionId]);
@@ -6340,6 +6423,7 @@ function liveCallPlan(rounds) {
     const rec = { n: i + 1, roundId: r.id, title: r.song_title || '', artist: r.song_artist || '', email: 'none', sms: 'none' };
     records.push(rec);
     if (Number(r.is_reference) === 1) { rec.email = rec.sms = 'reference'; return; }
+    if (isIndustry(r)) { rec.email = rec.sms = 'industry'; return; }
     const em = String(r.artist_email || '').trim();
     const emKey = em.toLowerCase();
     if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) {
@@ -6356,7 +6440,7 @@ function liveCallPlan(rounds) {
 }
 async function liveCallRounds(sessionId) {
   return db.all(
-    `SELECT id, idx, song_title, song_artist, artist_email, artist_phone, is_reference FROM rounds
+    `SELECT id, idx, song_title, song_artist, artist_email, artist_phone, is_reference, artist_side FROM rounds
       WHERE session_id = ? AND COALESCE(poll_type,'rating') <> 'binary'
       ORDER BY CASE WHEN idx IS NULL THEN 1 ELSE 0 END, idx ASC, created_at ASC`, [sessionId]);
 }
@@ -6862,7 +6946,7 @@ async function salesLeadsData(opts = {}) {
             (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id AND v.taste IS NOT NULL) AS votes
        FROM rounds r JOIN sessions s ON s.id = r.session_id
       WHERE s.deleted_at IS NULL AND r.status = 'ratified' AND r.room_average IS NOT NULL
-        AND COALESCE(r.poll_type,'rating') <> 'binary' AND COALESCE(r.is_reference, 0) = 0`, []);
+        AND COALESCE(r.poll_type,'rating') <> 'binary' AND ${ARTIST_REACHABLE_SQL('r')}`, []);
   const all = rows.map(r => {
     const m = /(?:IG|instagram)[:\s]+@?([A-Za-z0-9_.]+)/i.exec(r.song_note || '');
     // A daily drop is dated by its drop day; a live show by the night the round opened.
@@ -7318,7 +7402,7 @@ async function brevoContacts() {
                  THEN r.room_average END AS score,
             (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id AND v.taste IS NOT NULL) AS ratings
        FROM rounds r JOIN sessions s ON s.id = r.session_id
-      WHERE s.deleted_at IS NULL AND COALESCE(r.is_reference, 0) = 0
+      WHERE s.deleted_at IS NULL AND ${ARTIST_REACHABLE_SQL('r')}
         AND ((r.artist_email IS NOT NULL AND r.artist_email <> '') OR (r.artist_phone IS NOT NULL AND r.artist_phone <> ''))
       ORDER BY r.created_at, r.id`);
   // Brevo holds ONE contact per SMS number. A number claimed by two emails stays on the first
@@ -12049,6 +12133,35 @@ async function handleApi(req, res, url) {
     return send(res, added.ok ? 200 : 409, added);
   }
 
+  // ---- Add from Spotify (operator, 2026-12-08): paste track links, get the form filled. ----
+  // Reads each link off Spotify's Web API and returns title, artist(s), cover and a clean play
+  // link, plus the Instagram handle we used last time for that artist (Spotify has no social
+  // links). It FILLS the console's form and adds nothing: "Add to the drop" still decides.
+  // Platform-admin only; at most 20 links a press (one Spotify call each, inside a request).
+  if (p === '/api/admin/spotify/lookup' && method === 'POST') {
+    if (!(await platformAdmin(req))) return bad(res, 'Admin only', 403);
+    if (!spotify.configured()) {
+      return send(res, 503, { configured: false,
+        error: 'Spotify is not set up. Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Vercel (the GoodEar app on developer.spotify.com).' });
+    }
+    const body = await readBody(req);
+    const list = (Array.isArray(body.urls) ? body.urls : String(body.urls || body.url || '').split(/\s+/))
+      .map(x => String(x || '').trim()).filter(Boolean);
+    if (!list.length) return bad(res, 'Paste a Spotify track link');
+    if (list.length > 20) return bad(res, 'At most 20 links at a time');
+    const items = [];
+    try {
+      for (const u of list) {
+        const r = await spotify.lookup(u);
+        if (r.ok) Object.assign(r, await rememberedInstagram(r.track));
+        items.push(r);
+      }
+    } catch (e) {
+      return send(res, e.status || 502, { configured: true, error: e.message });
+    }
+    return send(res, 200, { configured: true, items });
+  }
+
   // ---- Move a drop that has not opened yet to another day. ----
   // The case this exists for: the review site's noon lock-in is pressed at 12:01, so the
   // push is dated TOMORROW and today has no drop — and nothing on the console could fix it.
@@ -12152,7 +12265,8 @@ async function handleApi(req, res, url) {
     let building = null;
     if (nextRow) {
       const qr = await db.all(
-        `SELECT id, idx, song_title, song_artist, play_url, artist_note, artist_email, artist_phone, support_cents
+        `SELECT id, idx, song_title, song_artist, play_url, artist_note, artist_email, artist_phone, support_cents,
+                artist_instagram, artist_side, cover_url, is_reference
            FROM rounds WHERE session_id = ? ORDER BY idx ASC`, [nextRow.id]);
       const qTop = topSupportCents(qr);
       building = {
@@ -12165,7 +12279,9 @@ async function handleApi(req, res, url) {
           song_artist: r.song_artist || '', play_url: r.play_url || '',
           artist_note: r.artist_note || '',
           support_cents: supportCentsOf(r), top_supporter: qTop != null && supportCentsOf(r) === qTop,
-          hasEmail: !!(r.artist_email || '').trim(), hasPhone: !!(r.artist_phone || '').trim() })),
+          hasEmail: !!(r.artist_email || '').trim(), hasPhone: !!(r.artist_phone || '').trim(),
+          instagram: igClean(r.artist_instagram), side: isIndustry(r) ? 'industry' : 'indie',
+          cover_url: r.cover_url || null, offCharts: Number(r.is_reference) === 1 })),
       };
     }
 
@@ -12194,7 +12310,7 @@ async function handleApi(req, res, url) {
     const rounds = await db.all(
       `SELECT r.id, r.idx, r.status, r.song_title, r.song_artist, r.play_url, r.artist_note,
               r.artist_instagram, r.song_note, r.ingest_ref, r.ingest_url, r.room_average, r.artist_email, r.artist_phone, r.support_cents,
-              r.hot100,
+              r.hot100, r.artist_side, r.cover_url, r.is_reference,
               (SELECT COUNT(*) FROM votes v WHERE v.round_id = r.id) AS votes,
               (SELECT COUNT(*) FROM round_reports rr WHERE rr.round_id = r.id) AS reports,
               (SELECT COUNT(*) FROM round_comments c WHERE c.round_id = r.id AND c.status = 'shared') AS comments_shared
@@ -12271,6 +12387,9 @@ async function handleApi(req, res, url) {
         support_cents: supportCentsOf(r), top_supporter: topCents != null && supportCentsOf(r) === topCents,
         // false = the artist opted out of the HOT 100 (056): rated as usual, left off the countdown.
         hot100: Number(r.hot100 ?? 1) !== 0,
+        // Indie vs Industry (057) and the "Leave off the charts" flag (is_reference).
+        side: isIndustry(r) ? 'industry' : 'indie', cover_url: r.cover_url || null,
+        offCharts: Number(r.is_reference) === 1,
         votes: Number(r.votes) || 0, reports: Number(r.reports) || 0,
         comments_shared: Number(r.comments_shared) || 0,
       })),
@@ -12309,6 +12428,27 @@ async function handleApi(req, res, url) {
   // One window (Mon → Sun), two ranked lists, one call. Platform-admin only for the same
   // reason the daily status is: it spans every host's drops and carries the artists'
   // Instagram handles and what they paid.
+  // ---- Indie vs Industry: the weekly combined Top 8 (operator, 2026-12-08) ----
+  // The week's Top 8 from the weekly report (the same ranking the screen shows, so the post and
+  // the screen can never disagree), each record tagged Indie or Industry. format=png (default,
+  // the 1080×1350 post; &download=1 names the file) or format=caption. Rank only. Admin only:
+  // an unsettled week still previews, flagged, like the rest of the weekly screen.
+  if (p === '/api/admin/weekly/indie-top8' && method === 'GET') {
+    if (!(await platformAdmin(req))) return bad(res, 'Admin only', 403);
+    const wantWeek = (url.searchParams.get('week') || '').trim();
+    const anchor = weekWindow(wantWeek) ? wantWeek : lastCompleteWeekStart();
+    const data = await weeklyReportData(anchor, { limit: 8, minVotes: 0 });
+    if (!data) return bad(res, 'That is not a day I can resolve to a week', 400);
+    const d = indieTop8Data(data);
+    if (!d.rows.length) return bad(res, 'No rated records that week', 404);
+    if (url.searchParams.get('format') === 'caption') return send(res, 200, { caption: indieTop8Caption(d), counts: d.counts, week: data.week, settled: data.settled !== false });
+    const buf = await shareCards.renderPng('indieTop8', d);
+    const head = { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' };
+    if (url.searchParams.get('download') === '1') head['Content-Disposition'] = `attachment; filename="indie-vs-industry-top8-${data.week.start}.png"`;
+    res.writeHead(200, head);
+    return res.end(buf);
+  }
+
   if (p === '/api/admin/weekly/status' && method === 'GET') {
     if (!(await platformAdmin(req))) return bad(res, 'Admin only', 403);
     const wantWeek = (url.searchParams.get('week') || '').trim();
@@ -13479,6 +13619,11 @@ module.exports._lastCompleteWeekStart = lastCompleteWeekStart;
 module.exports._weeklyReportData = weeklyReportData;
 module.exports._etDay = etDay;
 module.exports._asyncQueueOrder = asyncQueueOrder;
+module.exports._interleaveSides = interleaveSides;
+module.exports._artistSideOf = artistSideOf;
+module.exports._artistEligibleSql = ARTIST_ELIGIBLE_SQL;
+module.exports._indieTop8Data = indieTop8Data;
+module.exports._indieTop8Caption = indieTop8Caption;
 module.exports._completionBonusPoints = completionBonusPoints;
 module.exports._completionBonusFor = completionBonusFor;
 module.exports._completionBonusMode = completionBonusMode;

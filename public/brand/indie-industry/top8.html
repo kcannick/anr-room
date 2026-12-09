@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<!--
+  Indie vs Industry — the weekly COMBINED Top 8 (mockup, 2026-12-08).
+
+  The operator's call: one Top 8 for the week (Monday to Sunday), independent and industry
+  records ranked together on the room average, each tagged. The headline counts the sides.
+  Industry records are rated BLIND (no label on /daily), so a placing means the music placed.
+
+  Colour: Indie = signal green (our artists, scoring), Industry = contest purple (the other side
+  of a head-to-head), gold on #1 only. RANK ONLY: no score, average or vote count.
+
+    ?tags=IIEIIEIE   the side of each rank, #1 first (I = Indie, E = Industry)
+    &week=2026-12-07 the Monday of the week
+-->
+<html lang="en"><head><meta charset="utf-8"><title>Indie vs Industry Top 8</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Space+Mono:wght@400;700&display=block" rel="stylesheet">
+<style>
+:root{--ground:#0E0C1A;--panel:#171328;--line:#2E2750;--ink:#EAE9F2;--dim:#9793B4;--green:#4BB749;--purple:#6D5FE0;--gold:#F5C518}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;background:var(--ground)}
+#c{position:relative;width:1080px;height:1350px;overflow:hidden;background:var(--ground);color:var(--ink);font-family:'Archivo',system-ui,sans-serif}
+.logo{position:absolute;left:80px;top:80px;height:34px}
+.date{position:absolute;right:80px;top:78px;font-family:'Space Mono',monospace;font-weight:700;font-size:30px;color:var(--dim)}
+.series{position:absolute;left:80px;top:140px;font-weight:900;font-size:58px;line-height:1;letter-spacing:-.04em;text-transform:uppercase}
+
+/* the score line: two skewed blocks, the count big */
+.score{position:absolute;left:80px;right:80px;top:226px;display:flex;gap:18px}
+.side{flex:1;height:110px;border-radius:8px;transform:skewX(-13deg);display:flex;align-items:center;padding:0 34px}
+.side>div{transform:skewX(13deg);display:flex;align-items:baseline;gap:18px;width:100%}
+.side .n{font-family:'Space Mono',monospace;font-weight:700;font-size:84px;line-height:1;letter-spacing:-.04em}
+.side .l{font-weight:900;font-size:40px;letter-spacing:-.03em;text-transform:uppercase}
+.side.i{background:var(--green);color:var(--ground)}
+.side.e{background:transparent;border:3px solid var(--purple);color:var(--ink)}
+.side.e .n{color:#b3aaf5}
+
+.rows{position:absolute;left:80px;right:80px;top:372px;bottom:250px;display:flex;flex-direction:column}
+.row{flex:1 1 0;display:flex;align-items:center;gap:22px;border-top:2px solid var(--line);min-height:0}
+.row:first-child{border-top:0}
+.rk{flex:none;width:118px;font-family:'Space Mono',monospace;font-weight:700;font-size:58px;line-height:1;letter-spacing:-.04em;white-space:nowrap}
+.rk .h{font-size:28px;color:var(--green);vertical-align:22px;margin-right:-2px}
+.row.first .rk{color:var(--gold)} .row.first .rk .h{color:var(--gold)}
+.t{flex:1;min-width:0}
+.song{font-weight:900;font-size:38px;line-height:1;letter-spacing:-.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{display:flex;gap:14px;align-items:baseline;margin-top:6px;white-space:nowrap;overflow:hidden}
+.artist{font-weight:700;font-size:24px;letter-spacing:-.02em}
+.ig{font-family:'Space Mono',monospace;font-weight:700;font-size:21px;color:var(--dim)}
+.tag{flex:none;width:170px;height:44px;border-radius:5px;transform:skewX(-13deg);display:flex;align-items:center;justify-content:center}
+.tag span{transform:skewX(13deg);font-family:'Space Mono',monospace;font-weight:700;font-size:20px;letter-spacing:.08em;text-transform:uppercase}
+.tag.i{background:var(--green);color:var(--ground)}
+.tag.e{border:2px solid var(--purple);color:#b3aaf5}
+
+.strip{position:absolute;left:80px;right:80px;bottom:80px;height:150px;border-top:2px solid var(--line);padding-top:30px}
+.strip .q{font-weight:900;font-size:36px;line-height:1;letter-spacing:-.03em;text-transform:uppercase}
+.strip .u{font-family:'Space Mono',monospace;font-weight:700;font-size:30px;color:var(--dim);margin-top:14px}
+.btn{position:absolute;right:10px;bottom:0;background:var(--green);color:var(--ground);transform:skewX(-13deg);border-radius:6px;padding:0 32px;height:72px;display:flex;align-items:center}
+.btn span{transform:skewX(13deg);font-weight:900;font-size:34px;letter-spacing:-.03em;text-transform:uppercase}
+</style></head><body>
+<div id="c">
+  <img class="logo" src="../assets/makinit-logo-white.png" alt="Makin' It">
+  <div class="date" id="date"></div>
+  <div class="series">Indie vs Industry · Top 8</div>
+  <div class="score">
+    <div class="side i"><div><span class="n" id="nI"></span><span class="l">Indie</span></div></div>
+    <div class="side e"><div><span class="n" id="nE"></span><span class="l">Industry</span></div></div>
+  </div>
+  <div class="rows" id="rows"></div>
+  <div class="strip">
+    <div class="q">Think you should be here?</div>
+    <div class="u">makinitmag.com/review</div>
+    <div class="btn"><span>Submit free</span></div>
+  </div>
+</div>
+<script>
+const q=new URLSearchParams(location.search);
+const p2=n=>String(n).padStart(2,'0');
+const wk=new Date((q.get('week')||'2026-12-07')+'T12:00:00'), end=new Date(wk); end.setDate(wk.getDate()+6);
+const f=d=>p2(d.getMonth()+1)+'.'+p2(d.getDate());
+document.getElementById('date').textContent=f(wk)+'–'+f(end);
+// PLACEHOLDER records, not real artists.
+const IND=[['Know My Name','Taliyah Rae','taliyahrae'],['Westside Prayer','Dre Calloway','drecalloway'],['Late Checkout','Nia Monroe','niamonroe'],['Highway 85','Marcus Lane','marcuslanemusic'],['Ask Me Again','Sienna Cole','siennacole'],['Cold Front','Tre Wallace','trewallace']];
+const EST=[['Midnight Freeway','Major Artist','majorartist'],['Gold Teeth','Big Name','bigname'],['City Lights','Chart Star','chartstar'],['Satellite','Label Act','labelact']];
+const tags=(q.get('tags')||'IEIIEIEI').toUpperCase().slice(0,8).split('');
+let a=0,b=0,h='';
+tags.forEach((t,i)=>{const r=t==='E'?EST[b++]:IND[a++];
+  h+=`<div class="row${i===0?' first':''}"><div class="rk"><span class="h">#</span>${i+1}</div>
+  <div class="t"><div class="song">${r[0]}</div><div class="sub"><span class="artist">${r[1]}</span><span class="ig">@${r[2]}</span></div></div>
+  <div class="tag ${t==='E'?'e':'i'}"><span>${t==='E'?'Industry':'Indie'}</span></div></div>`;});
+document.getElementById('rows').innerHTML=h;
+document.getElementById('nI').textContent=a; document.getElementById('nE').textContent=b;
+</script></body></html>

@@ -13,6 +13,10 @@ process.env.DAILY_INGEST_TOKEN = 'test-daily-secret';
 process.env.ANALYTICS_TOKEN = 'test-analytics-secret';
 process.env.ASANA_API_BASE = 'http://localhost:3997';   // a mock Asana, started by the leads tests
 process.env.ASANA_CALL_TIMEOUT_MS = '500';
+process.env.SPOTIFY_CLIENT_ID = '';            // Spotify fast-add starts unconfigured; the 057 block points it at a mock
+process.env.SPOTIFY_CLIENT_SECRET = '';
+process.env.SPOTIFY_API_BASE = 'http://localhost:3993';
+process.env.SPOTIFY_ACCOUNTS_BASE = 'http://localhost:3993';
 process.env.BREVO_API_BASE = 'http://localhost:3995';   // a mock Brevo, started by the Brevo tests               // so a deliberately stalled call fails fast
 const fs = require('fs');
 try { fs.unlinkSync('./test.db'); } catch {}
@@ -4153,6 +4157,137 @@ async function startVoting(sessionId, headers, minutes = 5) {
   const hAddRow = await hRow('Hand Added');
   ok('a hand-added record carries them too', hAdd.status === 200 && hAddRow && hAddRow.song_stage === 'wip' && Number(hAddRow.hot100) === 0, JSON.stringify({ s: hAdd.status, d: hAdd.d, hAddRow }));
   await dDb.run('UPDATE sessions SET deleted_at = ? WHERE id = ?', [Date.now(), HSID]);
+  }
+
+  {
+  console.log('\n— A&R Daily: Indie vs Industry, Spotify fast-add, blind rating (057) —');
+  ok('side: only industry/established mean industry', srv._artistSideOf('Industry') === 'industry' && srv._artistSideOf('established') === 'industry'
+    && srv._artistSideOf('indie') === '' && srv._artistSideOf(undefined) === '' && srv._artistSideOf('label') === '');
+  const pat = (e, i) => srv._interleaveSides([...Array(e)].map((_, k) => ({ id: 'e' + k, artist_side: 'industry' }))
+    .concat([...Array(i)].map((_, k) => ({ id: 'i' + k, artist_side: '' })))).map(r => r.artist_side ? 'E' : 'I').join('');
+  ok('even day: alternate, industry first', pat(3, 3) === 'EIEIEI', pat(3, 3));
+  ok('fewer industry: spread evenly, industry first', pat(4, 8) === 'EIIEIIEIIEII', pat(4, 8));
+  ok('fewer indie: spread evenly, industry first', pat(8, 4) === 'EEIEEIEEIEEI', pat(8, 4));
+  const oneSide = [{ id: 'a', idx: 1 }, { id: 'b', idx: 2 }, { id: 'c', idx: 3 }, { id: 'd', idx: 4 }];
+  ok('a one-sided day keeps exactly the order it had before 057',
+    srv._interleaveSides(oneSide.slice()).map(r => r.id).join() === 'a,b,c,d');
+
+  const iDay = srv._etDay(Date.now() - 86400000);   // freed again by the 056 block's soft delete
+  const iPush = await call('/api/ingest/daily', { day: iDay, seriesId: serId, songs: [
+    song(71, { title: 'Indie One', artist: 'Ind A' }), song(72, { title: 'Indie Two', artist: 'Ind B' }),
+    song(73, { title: 'Indie Three', artist: 'Ind C' }), song(74, { title: 'Indie Four', artist: 'Ind D' }) ] }, 'POST', DTOK);
+  ok('a push lands as independent records', iPush.status === 200, JSON.stringify(iPush.d));
+  const ISID = iPush.d.sessionId;
+  const iAdd1 = await call('/api/admin/daily/round', { day: iDay, title: 'Big Single', artist: 'Famous Act', instagram: 'famousact',
+    playUrl: 'https://open.spotify.com/track/0VMNMPA4aVx6NhEI7Xd2v0', side: 'industry', coverUrl: 'https://i.scdn.co/image/abc' }, 'POST', BOOTH);
+  const iAdd2 = await call('/api/admin/daily/round', { day: iDay, title: 'Radio Hit', artist: 'Chart Act',
+    playUrl: 'https://open.spotify.com/track/1VMNMPA4aVx6NhEI7Xd2v0', side: 'industry', isReference: true }, 'POST', BOOTH);
+  const iRow = async (t) => dDb.get('SELECT id, artist_side, cover_url, is_reference FROM rounds WHERE session_id = ? AND song_title = ?', [ISID, t]);
+  const iBig = await iRow('Big Single'), iRadio = await iRow('Radio Hit');
+  ok('a hand-added industry record stores its side and cover', iAdd1.status === 200 && iBig.artist_side === 'industry' && iBig.cover_url === 'https://i.scdn.co/image/abc', JSON.stringify(iBig));
+  ok('"Leave off the charts" is its own flag', Number(iRadio.is_reference) === 1 && Number(iBig.is_reference) === 0, JSON.stringify({ iBig, iRadio }));
+  const iStat = (await call('/api/admin/daily/status', null, 'GET', BOOTH)).d;
+  const iBuild = iStat.building && iStat.building.day === iDay ? iStat.building.rounds : [];
+  ok('the console building queue carries side, cover and the off-charts flag',
+    iBuild.some(r => r.song_title === 'Big Single' && r.side === 'industry' && r.cover_url && r.offCharts === false)
+      && iBuild.some(r => r.song_title === 'Radio Hit' && r.offCharts === true)
+      && iBuild.filter(r => r.side === 'indie').length === 4, JSON.stringify(iBuild.map(r => [r.song_title, r.side, r.offCharts])));
+
+  // A re-push replaces the submissions only: industry records were added here and survive it.
+  const iRe = await call('/api/ingest/daily', { day: iDay, seriesId: serId, songs: [
+    song(75, { title: 'Indie Five', artist: 'Ind E' }), song(76, { title: 'Indie Six', artist: 'Ind F' }),
+    song(77, { title: 'Indie Seven', artist: 'Ind G' }), song(78, { title: 'Indie Eight', artist: 'Ind H' }) ] }, 'POST', DTOK);
+  const iAfter = await dDb.all('SELECT song_title, artist_side, idx FROM rounds WHERE session_id = ? ORDER BY idx', [ISID]);
+  ok('a re-push keeps the industry records', iRe.d.replaced === true && iAfter.filter(r => r.artist_side === 'industry').length === 2
+    && iAfter.length === 6 && iAfter.map(r => Number(r.idx)).join() === '1,2,3,4,5,6', JSON.stringify(iAfter));
+
+  // BLIND: the side never reaches the A&R, and the order alternates (4 indie + 2 industry).
+  await dDb.run("UPDATE sessions SET status = 'live', async_state = 'open', window_opens_at = ?, window_closes_at = ? WHERE id = ?",
+    [Date.now() - 1000, Date.now() + 3600000, ISID]);
+  await dDb.run("UPDATE rounds SET status = 'voting' WHERE session_id = ?", [ISID]);
+  const irq = await call('/api/join/request', { sessionId: ISID, email: 'blind.rater@test.com' });
+  const itok = (await call('/api/join/verify', { sessionId: ISID, email: 'blind.rater@test.com', code: irq.d.devCode, name: 'Blind' })).d.token;
+  const iState = (await call('/api/me/state', null, 'GET', { 'X-Player-Token': itok })).d;
+  const iJson = JSON.stringify(iState);
+  ok('the A&R never sees Indie or Industry while rating', !/industry|artist_side|cover_url|independent/i.test(iJson), iJson.slice(0, 300));
+  const sideOfTitle = new Map(iAfter.map(r => [r.song_title, r.artist_side === 'industry' ? 'E' : 'I']));
+  const iPat = (iState.queue || []).map(q => sideOfTitle.get(q.song_title)).join('');
+  ok('the A&R gets them alternating, industry first, spread evenly', iPat === 'EIIEII', iPat);
+
+  // Charts: industry records chart; the off-charts flag is what keeps one off.
+  await dDb.run("UPDATE rounds SET status = 'ratified', room_average = 7.0 WHERE session_id = ?", [ISID]);
+  await dDb.run("UPDATE rounds SET room_average = 8.5 WHERE session_id = ? AND song_title = 'Big Single'", [ISID]);
+  const iPar = await dDb.get('SELECT id FROM participants WHERE session_id = ? LIMIT 1', [ISID]);
+  for (const r of await dDb.all('SELECT id FROM rounds WHERE session_id = ?', [ISID])) {
+    await dDb.run('INSERT INTO votes (id, round_id, participant_id, taste, predict, locked_at) VALUES (?,?,?,?,?,?)',
+      ['v_057_' + r.id, r.id, iPar.id, 7, 7.0, Date.now()]);
+  }
+  const iSess = await dDb.get('SELECT * FROM sessions WHERE id = ?', [ISID]);
+  const iCd = await srv._countdownCarouselData(iSess);
+  const iCdTitles = ((iCd && iCd.records) || []).map(r => r.title);
+  ok('an industry record charts like any other (Daily Countdown)', iCdTitles[0] === 'Big Single', JSON.stringify(iCdTitles));
+  ok('"Leave off the charts" keeps a record off it', !iCdTitles.includes('Radio Hit'), JSON.stringify(iCdTitles));
+  const iElig = (await dDb.all(srv._artistEligibleSql, [ISID])).map(r => r.song_title);
+  ok('industry records get no Track Report or artist message', iElig.length === 4 && !iElig.includes('Big Single') && !iElig.includes('Radio Hit'), JSON.stringify(iElig));
+  const iLive = srv._liveCallPlan(await dDb.all('SELECT * FROM rounds WHERE session_id = ? ORDER BY idx', [ISID]));
+  ok('the live call skips industry records too', iLive.records.filter(r => r.email === 'industry').length === 1, JSON.stringify(iLive.records.map(r => r.email)));
+
+  // The weekly Indie vs Industry Top 8: one list, each record tagged, rank only.
+  const iWeek = await srv._weeklyReportData(iDay, { limit: 8, minVotes: 0 });
+  const iT8 = srv._indieTop8Data(iWeek);
+  const iT8Row = iT8.rows.find(r => r.title === 'Big Single');
+  ok('the weekly Top 8 tags each record and counts the sides', iT8Row && iT8Row.side === 'industry'
+    && iT8.counts.industry >= 1 && iT8.counts.indie + iT8.counts.industry === iT8.rows.length && !iT8.rows.some(r => r.title === 'Radio Hit'),
+    JSON.stringify(iT8));
+  const iCap = srv._indieTop8Caption(iT8);
+  ok('its caption leads with the keyword, ranks only, no score', /^Indie vs Industry: the Top 8 records of the week/.test(iCap)
+    && /\d\. Big Single, Famous Act @famousact · Industry/.test(iCap) && !/8\.5|7\.0/.test(iCap) && /Comment #REVIEW/.test(iCap), iCap);
+  const iPng = await fetch(base + '/api/admin/weekly/indie-top8?week=' + iDay, { headers: BOOTH });
+  ok('the post renders as a PNG for the admin', iPng.status === 200 && /image\/png/.test(iPng.headers.get('content-type') || ''), String(iPng.status));
+  const iPngAnon = await fetch(base + '/api/admin/weekly/indie-top8?week=' + iDay);
+  ok('and only for the admin', iPngAnon.status === 401 || iPngAnon.status === 403, String(iPngAnon.status));
+  const iCapRoute = (await call('/api/admin/weekly/indie-top8?week=' + iDay + '&format=caption', null, 'GET', BOOTH)).d;
+  ok('the caption route matches', iCapRoute.caption === iCap && iCapRoute.counts.industry === iT8.counts.industry, JSON.stringify(iCapRoute.counts));
+  ok('admin.html has the Indie vs Industry card and the Spotify box',
+    /id="wkIiImg"/.test(fs.readFileSync('./public/admin.html', 'utf8')) && /id="bSpFetch"/.test(fs.readFileSync('./public/admin.html', 'utf8')));
+
+  // Spotify fast-add: unconfigured says so; configured reads the track off the (mock) API.
+  const spOff = await call('/api/admin/spotify/lookup', { urls: ['https://open.spotify.com/track/0VMNMPA4aVx6NhEI7Xd2v0'] }, 'POST', BOOTH);
+  ok('Spotify lookup without keys says what to set up', spOff.status === 503 && /SPOTIFY_CLIENT_ID/.test(spOff.d.error || ''), JSON.stringify(spOff.d));
+  const spAnon = await call('/api/admin/spotify/lookup', { urls: ['x'] }, 'POST', {});
+  ok('Spotify lookup is admin only', spAnon.status === 401 || spAnon.status === 403, String(spAnon.status));
+  const spHits = [];
+  const spMock = require('http').createServer((rq, rs) => {
+    spHits.push(rq.method + ' ' + rq.url);
+    rs.setHeader('Content-Type', 'application/json');
+    if (rq.url === '/api/token') return rs.end(JSON.stringify({ access_token: 'tok', expires_in: 3600 }));
+    const m = /^\/tracks\/([A-Za-z0-9]+)$/.exec(rq.url);
+    if (m && m[1] === '0VMNMPA4aVx6NhEI7Xd2v0' && rq.headers.authorization === 'Bearer tok') {
+      return rs.end(JSON.stringify({ id: m[1], name: 'Big Single', explicit: true, duration_ms: 207000, external_ids: { isrc: 'USX1' },
+        artists: [{ name: 'Famous Act' }, { name: 'Guest' }],
+        album: { name: 'The Album', release_date: '2025-03-14', images: [{ url: 'https://i.scdn.co/small', width: 64 }, { url: 'https://i.scdn.co/big', width: 640 }] } }));
+    }
+    rs.statusCode = 404; rs.end('{}');
+  });
+  await new Promise(r => spMock.listen(3993, r));
+  process.env.SPOTIFY_CLIENT_ID = 'cid'; process.env.SPOTIFY_CLIENT_SECRET = 'secret';
+  const spOn = await call('/api/admin/spotify/lookup', { urls: [
+    'https://open.spotify.com/track/0VMNMPA4aVx6NhEI7Xd2v0?si=120bf7f337c442bd',
+    'https://open.spotify.com/album/4xQabcdefghijklmnopqrs',
+    'https://open.spotify.com/track/2ZZZZZZZZZZZZZZZZZZZZZ' ] }, 'POST', BOOTH);
+  const [sp1, sp2, sp3] = (spOn.d.items || []);
+  ok('a track link fills title, artists, cover and a clean play link', spOn.status === 200 && sp1 && sp1.ok
+    && sp1.track.title === 'Big Single' && sp1.track.artist === 'Famous Act, Guest' && sp1.track.coverUrl === 'https://i.scdn.co/big'
+    && sp1.track.playUrl === 'https://open.spotify.com/track/0VMNMPA4aVx6NhEI7Xd2v0' && sp1.track.isrc === 'USX1', JSON.stringify(sp1));
+  ok('the Instagram handle used last time for that artist comes back with it', sp1 && sp1.instagram === 'famousact', JSON.stringify(sp1));
+  ok('an album link is refused by name, without calling Spotify', sp2 && !sp2.ok && /album, not a track/.test(sp2.error) , JSON.stringify(sp2));
+  ok('a track Spotify does not have says so', sp3 && !sp3.ok && /no track/i.test(sp3.error), JSON.stringify(sp3));
+  ok('the keys are exchanged once, not per link', spHits.filter(h => h === 'POST /api/token').length === 1, JSON.stringify(spHits));
+  process.env.SPOTIFY_CLIENT_ID = ''; process.env.SPOTIFY_CLIENT_SECRET = '';
+  await new Promise(r => spMock.close(r));
+
+  await dDb.run('DELETE FROM votes WHERE id LIKE ?', ['v_057_%']);
+  await dDb.run('UPDATE sessions SET deleted_at = ? WHERE id = ?', [Date.now(), ISID]);
   }
 
   console.log('\n— A&R Daily: the digest never promises results it does not have —');

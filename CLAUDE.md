@@ -101,7 +101,7 @@ ex-coder (NOT a developer) who wants a reliable tool, not infrastructure to baby
   auth/verify), replacing reliance on `ADMIN_EMAIL` — which stays as a fallback/override.
   SHIPPED (with the profile build).
 
-## Current state (migrations through 053 on main; 054 chart notices in its PR; suite green)
+## Current state (migrations through 056 on main; 057 Indie vs Industry on its branch; suite green)
 The **weekly show is feature-complete and prod-verified.** Everything below is on `main` and
 live on anr.makinitmag.com.
 > **Keep this section honest against git, not against intent.** On 2026-08-05 this file
@@ -1436,6 +1436,28 @@ live on anr.makinitmag.com.
   `~/socialbee/runner/jobs/anr-results.js` (handle check → story render → SocialBee: countdown 6:00,
   story 6:01, Top A&R 9:00 AM ET; category "A&R Daily Drop Results"); `ig-music.js` adds the carousel's
   song by phone on @makinit4indies (switches account and back). Secret `~/.secrets/anr-social-feed.env`.
+
+- **Indie vs Industry + Add from Spotify** (057, 2026-12-08, operator; branch
+  `claude/daily-drop-spotify-integration-22e6a4`, NOT merged when written). Mockups:
+  `public/_mock-daily-spotify-add.html`, `public/brand/indie-industry/top8.html`.
+  - **Two sides per drop:** `rounds.artist_side` = 'industry' (a known record, added on the console) or ''
+    (independent: every submission). **Rated BLIND**: the side never rides the player payload.
+    Each A&R's order ALTERNATES, industry first, the smaller side SPREAD EVENLY (`interleaveSides`, run
+    after the per-A&R shuffle; a one-sided day keeps its pre-057 order exactly).
+  - **Every record charts unless flagged:** the old reference-track flag (`is_reference`) is now the
+    console's **"Leave off the charts"** checkbox, same exclusions as before (charts, Countdown, Top 8,
+    artist report). Industry records CHART; they get no Track Report, heads-up, live call, Brevo row or
+    sales lead (`ARTIST_REACHABLE_SQL`). A re-push keeps industry and off-charts records.
+  - **Add from Spotify** (`spotify.js`, `POST /api/admin/spotify/lookup`): paste track links (one or up
+    to 20), the official Web API (client credentials) fills title, artists (", "-joined), cover
+    (`rounds.cover_url`, console only) and a clean play link; the Instagram handle comes from the last
+    round with that artist. Fills the form / a checklist; nothing is added until Add. Spotify app
+    **GoodEar** on the Makin' It developer account; needs `SPOTIFY_CLIENT_ID` + `SPOTIFY_CLIENT_SECRET`
+    in Vercel (unset = the box says so, 503).
+  - **Weekly Indie vs Industry Top 8** (`indieTop8` Satori element, `GET /api/admin/weekly/indie-top8
+    ?week=&format=png|caption`): the weekly report's Top 8 as ONE 1080×1350 post, each record tagged,
+    headline counts the sides, rank only, gold #1 only. Card on the Weekly screen (preview, download,
+    caption). The /daily recap does not show the side yet (the post is the reveal).
 
 ## What's next (roadmap order)
 1. **Public boards** (operator, 2026-11-22; mockup first): the filters (daily · weekly ·
