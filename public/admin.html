@@ -179,6 +179,19 @@
   .dlsup.paid{color:var(--signal);font-weight:700}
   .dlsup.top{color:var(--gold);font-weight:700}
   .dlsup.none{color:var(--ink-faint)}
+  /* Indie vs Industry (057): purple = the industry side of the head-to-head, green = indie. */
+  .pill.side-ind{color:var(--signal);border-color:var(--signal)}
+  .pill.side-est{color:#b3aaf5;border-color:var(--accent)}
+  .pill.side-pick{cursor:pointer}
+  .pill.offc{color:var(--ink-faint);border-style:dashed}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:0 0 auto}
+  .seg button{background:transparent;border:0;color:var(--ink-dim);font:500 13px "DM Sans",system-ui,sans-serif;padding:8px 14px;cursor:pointer}
+  .seg button.on[data-side="industry"]{background:rgba(109,95,224,.22);color:var(--ink)}
+  .seg button.on[data-side="indie"]{background:rgba(75,183,73,.18);color:var(--ink)}
+  .spcover{width:40px;height:40px;border-radius:6px;object-fit:cover;background:var(--line);display:block}
+  .spcard{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:12px;background:rgba(0,0,0,.18)}
+  .spcard img{width:84px;height:84px;border-radius:8px;object-fit:cover;flex:0 0 84px}
+  .spmeta{font:12px "Space Mono",monospace;color:var(--ink-dim)}
   .pill.top{color:var(--gold);border-color:var(--gold);background:rgba(245,197,24,.10);margin-left:6px;vertical-align:middle}
   .dlttl{font-weight:600}
   .dlart{font-size:11.5px;color:var(--ink-dim)}
@@ -469,6 +482,24 @@
         <span class="pill" id="bCount"></span>
       </div>
       <div id="bQueue" style="margin-top:12px"></div>
+      <div id="bBalance" class="muted" style="font-size:12.5px;margin-top:8px"></div>
+
+      <!-- ADD FROM SPOTIFY (2026-12-08): paste track links, the form fills. Nothing is added
+           until "Add to the drop". Mockup: public/_mock-daily-spotify-add.html. -->
+      <div class="stack" style="margin-top:16px;gap:10px">
+        <div><label>Add from Spotify <span class="muted">(one track link per line)</span></label>
+          <textarea id="bSpUrls" rows="2" placeholder="https://open.spotify.com/track/…" style="width:100%;font-family:'Space Mono',monospace;font-size:12.5px"></textarea></div>
+        <div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div class="row" style="gap:10px;flex:0 0 auto">
+            <span class="muted" style="font-size:12.5px">Add as</span>
+            <div class="seg" id="bSide"><button type="button" data-side="industry">Industry</button><button type="button" data-side="indie" class="on">Independent</button></div>
+          </div>
+          <button class="btn" id="bSpFetch" style="flex:0 0 auto">Fetch from Spotify</button>
+        </div>
+        <div class="err" id="bSpErr"></div>
+        <div id="bSpOut"></div>
+      </div>
+
       <div class="stack" style="margin-top:14px">
         <div class="row">
           <div style="flex:2"><label>Record title <span class="muted">(required)</span></label>
@@ -481,22 +512,23 @@
         <div><label>From the artist <span class="muted">(what they want listened for)</span></label>
           <input id="bNote" placeholder="e.g. This isn't mixed — recorded it last night." maxlength="500"></div>
         <div class="row">
-          <div style="flex:2"><label>Artist email <span class="muted">(for their report)</span></label>
+          <div style="flex:2" class="bart"><label>Artist email <span class="muted">(for their report)</span></label>
             <input id="bEmail" placeholder="artist@email.com"></div>
           <div style="flex:1"><label>Instagram</label>
             <input id="bIg" placeholder="handle" maxlength="60"></div>
         </div>
         <label class="pref-row" for="bRef" style="margin-top:8px">
           <input type="checkbox" id="bRef">
-          <div><b>Reference track</b>
-            <small>A known record, not a submission. A&amp;Rs rate it and score it normally, but it
-            never charts, never reaches the Top 8, and queues no artist report. Survives a
+          <div><b>Leave off the charts</b>
+            <small>Rated and scored as normal, but never on the HOT 100, the Daily Countdown or the
+            Top 8, and no artist report. Off by default: every other record charts. Survives a
             re-push from the review site.</small></div>
         </label>
+        <div id="bIndNote" class="muted hide" style="font-size:12px">Industry record: no Track Report and no artist emails, so email, mobile and Support are hidden. Rated blind: A&amp;Rs never see Industry or Independent while they rate.</div>
         <div class="row">
-          <div style="flex:1"><label>Artist mobile <span class="muted">(optional)</span></label>
+          <div style="flex:1" class="bart"><label>Artist mobile <span class="muted">(optional)</span></label>
             <input id="bPhone" placeholder="(555) 123-4567"></div>
-          <div style="flex:1"><label>Support ($) <span class="muted">(0 = free · blank = not reported)</span></label>
+          <div style="flex:1" class="bart"><label>Support ($) <span class="muted">(0 = free · blank = not reported)</span></label>
             <input id="bAmount" placeholder="e.g. 25" inputmode="decimal" maxlength="12"></div>
           <div style="flex:1"><label>Day <span class="muted">(blank = next open day)</span></label>
             <input id="bDay" placeholder="YYYY-MM-DD" maxlength="10"></div>
@@ -616,6 +648,29 @@
         <div id="wkSongs"></div>
         <div class="row" style="gap:8px;margin-top:12px">
           <button class="btn ghost sm" id="btnWkCopySongs">Copy the read sheet</button>
+        </div>
+      </div>
+
+      <!-- INDIE vs INDUSTRY (2026-12-08): the week's Top 8 as ONE post, each record tagged.
+           Same ranking as the table above. Mockup: public/brand/indie-industry/top8.html. -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 4px;gap:8px;flex-wrap:wrap">
+          <h3 style="margin:0;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint);font-family:'Space Mono',monospace">Indie vs Industry · Top 8 post</h3>
+          <span class="pill" id="wkIiCount"></span>
+        </div>
+        <p class="muted" style="font-size:11.5px;line-height:1.5;margin:0 0 10px">
+          The Top 8 above as one Instagram post (1080×1350), rank only, each record tagged Indie or
+          Industry. Industry records were rated blind, so a placing means the music placed.
+        </p>
+        <div class="row" style="gap:14px;align-items:flex-start;flex-wrap:wrap">
+          <a id="wkIiLink" target="_blank" rel="noopener" style="flex:0 0 auto"><img id="wkIiImg" alt="Indie vs Industry Top 8" style="width:216px;height:270px;border-radius:8px;border:1px solid var(--line);background:#0a0814;display:block"></a>
+          <div class="stack" style="flex:1;min-width:220px;gap:8px">
+            <div class="row" style="gap:8px">
+              <button class="btn ghost sm" id="btnWkIiDl">Download the post</button>
+              <button class="btn ghost sm" id="btnWkIiCap">Copy the caption</button>
+            </div>
+            <pre id="wkIiCaption" class="muted" style="white-space:pre-wrap;font-size:12px;margin:0;max-height:220px;overflow:auto"></pre>
+          </div>
         </div>
       </div>
 
@@ -3008,7 +3063,7 @@ function renderDlRecords(){
     const cls = [alarm ? 'alarm' : '', r.top_supporter ? 'top' : ''].filter(Boolean).join(' ');
     return `<tr id="dlrow-${r.id}"${cls?` class="${cls}"`:''}>
       <td class="num muted" style="width:34px">${bySc ? (r.rank != null ? '#' + r.rank : '—') : r.idx}</td>
-      <td style="width:32%"><div class="dlttl">${esc(r.song_title||'')}</div><div class="dlart">${esc(r.song_artist||'')} · ${dlIgLink(r.instagram)}${r.hot100 === false ? ' · <span class="muted">not on the HOT 100</span>' : ''}</div></td>
+      <td style="width:32%"><div class="dlttl">${esc(r.song_title||'')}</div><div class="dlart">${esc(r.song_artist||'')} · ${dlIgLink(r.instagram)}${r.hot100 === false ? ' · <span class="muted">not on the HOT 100</span>' : ''}${r.side === 'industry' ? ' · <span style="color:#b3aaf5">Industry</span>' : ''}${r.offCharts ? ' · <span class="muted">off the charts</span>' : ''}</div></td>
       <td>${dlSupport(r)}</td>
       <td>${dlPlayLink(r.play_url)}</td>
       <td class="num" style="color:var(--signal);font-weight:700">${score}</td>
@@ -3108,6 +3163,7 @@ function renderWeekly(){
   } else $('#wkPending').classList.add('hide');
 
   renderWkSongs();
+  renderWkIndie();
   renderWkArs();
 
   const drops = w.drops || [];
@@ -3132,7 +3188,7 @@ function renderWkSongs(){
         <th>Support</th><th>Play link</th><th class="num">Score</th><th class="num">Ratings</th></tr>`
     + rows.map(r => `<tr${r.rank === 1 ? ' class="top"' : ''}>
         <td class="num" style="width:44px${r.rank === 1 ? ';color:var(--gold);font-weight:700' : ''}">#${r.rank}</td>
-        <td><div class="dlttl">${esc(r.title)}</div><div class="dlart">${esc(r.artist)}</div></td>
+        <td><div class="dlttl">${esc(r.title)}</div><div class="dlart">${esc(r.artist)}${r.side === 'industry' ? ' · <span style="color:#b3aaf5">Industry</span>' : ''}</div></td>
         <td>${wkIg(r.ig)}</td>
         <td>${wkSiteLinks(r)}</td>
         <td class="muted" style="font-size:11.5px;white-space:nowrap">${esc(r.weekday || '')} ${esc((r.dayLabel || '').replace(/^\w+,?\s*/, ''))}${r.plays > 1 ? `<div style="color:var(--gold)">also ${esc(r.alsoOn.join(', '))}</div>` : ''}</td>
@@ -3191,6 +3247,31 @@ function renderWkArs(){
 function wkCopy(text){
   navigator.clipboard.writeText(text).then(() => alert('Copied.'), () => alert('Could not copy.'));
 }
+// The Indie vs Industry post: a preview fetched with the auth header (an <img> can't send it),
+// the download, and the caption. Re-fetched whenever the week changes.
+let wkIiUrl = null, wkIiKey = null;
+function wkIiQuery(){ return '/api/admin/weekly/indie-top8?week=' + encodeURIComponent((WK && WK.week && WK.week.start) || ''); }
+function renderWkIndie(){
+  const songs = (WK && WK.songs) || [];
+  const nE = songs.filter(r => r.side === 'industry').length;
+  $('#wkIiCount').textContent = songs.length ? `${songs.length - nE} Indie · ${nE} Industry` : 'Nothing scored yet';
+  const key = WK && WK.week && WK.week.start;
+  if(!songs.length){ $('#wkIiImg').removeAttribute('src'); $('#wkIiCaption').textContent = ''; wkIiKey = null; return; }
+  if(key === wkIiKey) return;
+  wkIiKey = key;
+  fetch(wkIiQuery(), { headers: chAuthHeaders() })
+    .then(r => r.ok ? r.blob() : Promise.reject(new Error('render failed')))
+    .then(b => { if(wkIiUrl) URL.revokeObjectURL(wkIiUrl); wkIiUrl = URL.createObjectURL(b); $('#wkIiImg').src = wkIiUrl; $('#wkIiLink').href = wkIiUrl; })
+    .catch(e => { $('#wkErr').textContent = 'Indie vs Industry post: ' + e.message; });
+  api(wkIiQuery() + '&format=caption', null, 'GET').then(d => { $('#wkIiCaption').textContent = d.caption || ''; }).catch(() => {});
+}
+$('#btnWkIiDl').onclick = () => {
+  if(!wkIiUrl) return;
+  const a = document.createElement('a'); a.href = wkIiUrl;
+  a.download = 'indie-vs-industry-top8-' + ((WK && WK.week && WK.week.start) || 'week') + '.png'; a.click();
+};
+$('#btnWkIiCap').onclick = () => { const t = $('#wkIiCaption').textContent; if(t) wkCopy(t); };
+
 $('#btnWkCopySongs').onclick = () => {
   if(!WK) return;
   const src = wkSongsAll ? (WK.songsAll || []) : (WK.songs || []);
@@ -4135,12 +4216,30 @@ $('#btnTnSidebet').onclick = () => { tnStopPoll(); openSidebet(); };
 $('#btnTnEndSession').onclick = () => { if(TN && TN.sessionId){ tnStopPoll(); window.loadSession(TN.sessionId); } };
 
 /* ---- Build the next drop, a record at a time ---- */
+// Indie vs Industry (057): each record is one side; A&Rs get them alternating, industry first,
+// the smaller side spread evenly (server: interleaveSides). Rated blind — the side is console-only.
+const sideOf = (r) => (r && r.side === 'industry') ? 'industry' : 'indie';
+const sidePill = (side, pick) => side === 'industry'
+  ? `<span class="pill side-est${pick ? ' side-pick' : ''}"${pick || ''}>Industry</span>`
+  : `<span class="pill side-ind${pick ? ' side-pick' : ''}"${pick || ''}>Independent</span>`;
+// What each A&R's running order will look like, and whether the day alternates the whole way.
+function bBalanceLine(q){
+  const nE = q.filter(r => sideOf(r) === 'industry').length, nI = q.length - nE;
+  if(!nE) return nI ? 'All Independent: add Industry records from Spotify to alternate.' : '';
+  if(!nI) return 'All Industry: add Independent records to alternate.';
+  if(nE === nI) return `<span style="color:var(--signal)">✓ ${nE} Industry · ${nI} Independent: every A&amp;R alternates the whole way through.</span>`;
+  const small = nE < nI ? ['Industry', nE] : ['Independent', nI], big = nE < nI ? nI : nE;
+  const n = small[1], more = big - n;
+  return `${nE} Industry · ${nI} Independent: the ${n} ${esc(small[0])} record${n === 1 ? ' is' : 's are'} spread evenly through the drop (about every ${Math.round(q.length / n)} records). `
+    + `Add ${more} more ${esc(small[0])} record${more === 1 ? '' : 's'} to alternate one for one.`;
+}
 function renderBuild(){
   const b = (DL && DL.building) || null;
   const q = b ? b.rounds : [];
   $('#bDayLbl').textContent = b ? ('· ' + (b.dayLabel || b.day) + ' · opens ' + (b.opensLabel || '6:00 PM ET')) : '';
   $('#bCount').textContent = b ? (q.length + ' of ' + b.max) : 'Nothing staged yet';
   $('#bCount').className = 'pill' + (b && q.length ? ' upcoming' : '');
+  $('#bBalance').innerHTML = b ? bBalanceLine(q) : '';
   if(!b || !q.length){
     $('#bQueue').innerHTML = '<div class="empty" style="padding:10px 0">'
       + 'Add the first record and the day is created around it.</div>';
@@ -4150,15 +4249,104 @@ function renderBuild(){
   $('#bQueue').innerHTML = '<table class="dltable">'
     + q.map(r => `<tr${r.top_supporter ? ' class="top"' : ''}>
         <td style="width:34px" class="num muted">${r.idx}</td>
-        <td><div class="dlttl">${esc(r.song_title)}</div><div class="dlart">${esc(r.song_artist || '')}</div></td>
+        <td style="width:48px">${r.cover_url ? `<img class="spcover" src="${esc(r.cover_url)}" alt="">` : ''}</td>
+        <td><div class="dlttl">${esc(r.song_title)}</div><div class="dlart">${esc(r.song_artist || '')}${r.instagram ? ' · @' + esc(r.instagram) : ''}</div></td>
+        <td>${sidePill(sideOf(r))}${r.offCharts ? ' <span class="pill offc" title="Rated, never charted">Off the charts</span>' : ''}</td>
         <td>${dlSupport(r)}</td>
         <td><span class="dllink${r.play_url ? '' : ' bad'}">${esc(r.play_url || 'no link')}</span></td>
-        <td class="num">${r.hasEmail ? '<span class="muted" title="Artist gets their report">✉</span>' : '<span style="color:var(--gold)" title="No contact — this artist gets no report">⚠</span>'}</td>
+        <td class="num">${sideOf(r) === 'industry' ? '' : r.hasEmail ? '<span class="muted" title="Artist gets their report">✉</span>' : '<span style="color:var(--gold)" title="No contact — this artist gets no report">⚠</span>'}</td>
         <td class="num"><button class="btn ghost sm" onclick="dlEditBuilt('${r.id}')">Edit</button>
           <button class="btn danger sm" onclick="bRemove('${r.id}')">Remove</button></td>
       </tr>`).join('')
     + '</table>';
 }
+
+// The "Add as" side: shared by the Spotify box and the form below it. Remembered per device.
+let B_SIDE = localStorage.getItem('anr_build_side') === 'industry' ? 'industry' : 'indie';
+let B_COVER = null;           // the Spotify cover for the record in the form, if it came from there
+let SP_ITEMS = [];            // a multi-link checklist
+function bSetSide(side){
+  B_SIDE = side === 'industry' ? 'industry' : 'indie';
+  localStorage.setItem('anr_build_side', B_SIDE);
+  document.querySelectorAll('#bSide button').forEach(x => x.classList.toggle('on', x.dataset.side === B_SIDE));
+  document.querySelectorAll('#dlBuild .bart').forEach(x => x.classList.toggle('hide', B_SIDE === 'industry'));
+  $('#bIndNote').classList.toggle('hide', B_SIDE !== 'industry');
+}
+document.querySelectorAll('#bSide button').forEach(x => { x.onclick = () => bSetSide(x.dataset.side); });
+bSetSide(B_SIDE);
+
+const spDur = (ms) => ms ? Math.floor(ms / 60000) + ':' + String(Math.round(ms / 1000) % 60).padStart(2, '0') : '';
+function spRemembered(it){
+  if(!it.instagramFrom) return '';
+  const when = it.instagramFrom.at ? new Date(it.instagramFrom.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+  return `Remembered from ${esc(it.instagramFrom.artist || '')}${when ? ' (' + when + ')' : ''}`;
+}
+// One link: fill the form and show what Spotify said.
+function spFillForm(it){
+  const t = it.track;
+  $('#bTitle').value = t.title; $('#bArtist').value = t.artist; $('#bUrl').value = t.playUrl;
+  $('#bIg').value = it.instagram || '';
+  B_COVER = t.coverUrl || null;
+  $('#bSpOut').innerHTML = `<div class="spcard">${t.coverUrl ? `<img src="${esc(t.coverUrl)}" alt="">` : ''}
+    <div style="flex:1;min-width:0"><b style="font-size:15px">${esc(t.title)}</b><div class="muted">${esc(t.artist)}</div>
+    <div class="spmeta">${esc([t.album && ('Album: ' + t.album), t.releaseDate && ('released ' + t.releaseDate), spDur(t.durationMs), t.explicit ? 'explicit' : ''].filter(Boolean).join(' · '))}</div>
+    ${t.isrc ? `<div class="spmeta">ISRC ${esc(t.isrc)}</div>` : ''}
+    <div class="muted" style="font-size:12px;margin-top:4px">${it.instagram ? 'Instagram: ' + spRemembered(it) + '.' : 'New artist: type their Instagram handle below once.'} Check the fields, then Add to the drop.</div></div>
+    <span style="color:var(--signal);font-size:12px;white-space:nowrap">✓ From Spotify</span></div>`;
+}
+// Several links: a checklist, each with its own handle and side, added in one press.
+function spRenderList(){
+  const ok = SP_ITEMS.filter(x => x.ok && !x.removed);
+  $('#bSpOut').innerHTML = `<table class="dltable">` + SP_ITEMS.map((it, i) => it.removed ? '' : it.ok ? `<tr>
+      <td style="width:48px">${it.track.coverUrl ? `<img class="spcover" src="${esc(it.track.coverUrl)}" alt="">` : ''}</td>
+      <td><div class="dlttl">${esc(it.track.title)}</div><div class="dlart">${esc(it.track.artist)} · ${spDur(it.track.durationMs)}</div></td>
+      <td style="width:170px"><input data-spig="${i}" value="${esc(it.instagram || '')}" placeholder="handle" style="padding:5px 8px;font-size:12.5px">
+        <div class="muted" style="font-size:11px">${it.instagram ? spRemembered(it) : 'New artist, type it once'}</div></td>
+      <td>${sidePill(it.side, ` onclick="spFlip(${i})" title="Click to switch"`)}</td>
+      <td class="num"><button class="btn ghost sm" onclick="spDrop(${i})">✕</button></td></tr>`
+    : `<tr><td></td><td colspan="3"><span class="pill" style="color:var(--hot);border-color:var(--hot)">Not added</span>
+      <span class="muted" style="font-size:12.5px">${esc(String(it.input).slice(0, 60))}: ${esc(it.error || '')}</span></td>
+      <td class="num"><button class="btn ghost sm" onclick="spDrop(${i})">✕</button></td></tr>`).join('') + `</table>
+    <div class="row" style="justify-content:space-between;margin-top:10px">
+      <span class="muted" style="font-size:12.5px">Click a side to switch it. A song already on the day is refused, not added twice.</span>
+      <button class="btn" id="bSpAddAll" style="flex:0 0 auto"${ok.length ? '' : ' disabled'}>Add ${ok.length} to the drop</button></div>`;
+  document.querySelectorAll('[data-spig]').forEach(inp => { inp.oninput = () => { SP_ITEMS[+inp.dataset.spig].instagram = inp.value.trim().replace(/^@+/, ''); }; });
+  const btn = $('#bSpAddAll'); if(btn) btn.onclick = spAddAll;
+}
+window.spFlip = (i) => { const it = SP_ITEMS[i]; it.side = it.side === 'industry' ? 'indie' : 'industry'; spRenderList(); };
+window.spDrop = (i) => { SP_ITEMS[i].removed = true; spRenderList(); };
+async function spAddAll(){
+  const btn = $('#bSpAddAll'); btn.disabled = true;
+  const day = $('#bDay').value.trim();
+  const failed = [];
+  for(const it of SP_ITEMS){
+    if(!it.ok || it.removed || it.added) continue;
+    const t = it.track;
+    const body = { title: t.title, artist: t.artist, playUrl: t.playUrl, instagram: it.instagram || '',
+      side: it.side, coverUrl: t.coverUrl || '', isReference: false };
+    if(day) body.day = day;
+    try{ await api('/api/admin/daily/round', body); it.added = true; }
+    catch(e){ failed.push(t.title + ': ' + e.message); }
+  }
+  SP_ITEMS = SP_ITEMS.filter(x => !x.added && !x.removed && x.ok);
+  await openDaily();
+  if(failed.length){ $('#bSpErr').textContent = failed.join(' · '); spRenderList(); }
+  else { $('#bSpOut').innerHTML = ''; $('#bSpUrls').value = ''; }
+}
+$('#bSpFetch').onclick = async () => {
+  $('#bSpErr').textContent = '';
+  const urls = $('#bSpUrls').value.split(/\s+/).map(x => x.trim()).filter(Boolean);
+  if(!urls.length) return $('#bSpErr').textContent = 'Paste a Spotify track link';
+  $('#bSpFetch').disabled = true; $('#bSpFetch').textContent = 'Fetching…';
+  try{
+    const d = await api('/api/admin/spotify/lookup', { urls });
+    const items = (d.items || []).map(x => Object.assign(x, { side: B_SIDE }));
+    if(items.length === 1 && items[0].ok){ SP_ITEMS = []; spFillForm(items[0]); }
+    else if(items.length === 1){ $('#bSpErr').textContent = items[0].error; $('#bSpOut').innerHTML = ''; }
+    else { SP_ITEMS = items; B_COVER = null; spRenderList(); }
+  }catch(e){ $('#bSpErr').textContent = e.message; }
+  $('#bSpFetch').disabled = false; $('#bSpFetch').textContent = 'Fetch from Spotify';
+};
 
 // Editing a staged record reuses the same descriptive-only round/edit the mid-window fix
 // uses — there is one way to change a record's words, whatever state its day is in.
@@ -4187,6 +4375,7 @@ $('#bClear').onclick = () => {
   ['bTitle','bArtist','bUrl','bNote','bEmail','bIg','bPhone','bAmount'].forEach(k => { $('#'+k).value = ''; });
   $('#bRef').checked = false;
   $('#bErr').textContent = '';
+  B_COVER = null; if(!SP_ITEMS.length) $('#bSpOut').innerHTML = '';
   $('#bTitle').focus();
 };
 
@@ -4198,11 +4387,14 @@ $('#bAdd').onclick = async () => {
     email: $('#bEmail').value.trim(), phone: $('#bPhone').value.trim(),
     instagram: $('#bIg').value.trim(),
     isReference: $('#bRef').checked,
+    side: B_SIDE, coverUrl: B_COVER || '',
   };
+  // An industry record has no artist contact by definition (no report, no emails).
+  if(B_SIDE === 'industry'){ body.email = ''; body.phone = ''; }
   const day = $('#bDay').value.trim(); if(day) body.day = day;
   // Dollars on the wire, same field the review-site push uses. Blank = not reported.
   const amt = $('#bAmount').value.trim();
-  if(amt !== ''){
+  if(amt !== '' && B_SIDE !== 'industry'){
     if(!/^\$?\d+(\.\d{1,2})?$/.test(amt)) return $('#bErr').textContent = 'Support needs to be a dollar amount, like 25 or 25.50 (0 for a free submission)';
     body.amount = amt;
   }
@@ -4214,6 +4406,7 @@ $('#bAdd').onclick = async () => {
     // Keep the day, clear the record: the next one is almost always for the same day.
     ['bTitle','bArtist','bUrl','bNote','bEmail','bIg','bPhone','bAmount'].forEach(k => { $('#'+k).value = ''; });
     $('#bRef').checked = false;
+    B_COVER = null; if(!SP_ITEMS.length){ $('#bSpOut').innerHTML = ''; $('#bSpUrls').value = ''; }
     await openDaily();
     $('#bTitle').focus();
   }catch(e){ $('#bErr').textContent = e.message; }

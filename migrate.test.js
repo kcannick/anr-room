@@ -436,6 +436,17 @@ async function freshDb() {
   const applied56 = (await db.all('SELECT id FROM _migrations', [])).map(r => r.id);
   ok('056 idempotent (not duplicated)', applied56.filter(x => x === '056_song_stage_ai_hot100').length === 1, JSON.stringify(applied56));
 
+  // ── 057: Indie vs Industry — rounds.artist_side + cover_url ─────────────────
+  const rc57 = await db.all('PRAGMA table_info(rounds)', []);
+  const c57 = (n) => rc57.find(c => c.name === n);
+  ok('057 creates rounds.artist_side, default \'\' (independent)', c57('artist_side') && /^''$/.test(String(c57('artist_side').dflt_value)), JSON.stringify(c57('artist_side')));
+  ok('057 creates rounds.cover_url', !!c57('cover_url'), JSON.stringify(c57('cover_url')));
+  const r057 = await db.get("SELECT artist_side, cover_url FROM rounds WHERE id = 'r056'", []);
+  ok('an old row reads as independent with no cover', r057.artist_side === '' && r057.cover_url == null, JSON.stringify(r057));
+  await db.init();
+  const applied57 = (await db.all('SELECT id FROM _migrations', [])).map(r => r.id);
+  ok('057 idempotent (not duplicated)', applied57.filter(x => x === '057_artist_side').length === 1, JSON.stringify(applied57));
+
   clean();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

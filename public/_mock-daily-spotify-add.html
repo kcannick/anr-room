@@ -1,0 +1,202 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add from Spotify + Industry / Independent (mockup)</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0b16;--panel:#171328;--line:#2e2750;--inset:#0a0814;--ink:#EAE9F2;--ink-dim:#9793B4;--ink-faint:#8c84ad;
+  --signal:#4bb749;--accent:#6d5fe0;--hot:#ff5a5f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "DM Sans",system-ui,sans-serif;padding:24px 16px}
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.note{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;color:var(--ink-dim);font-size:13px}
+.note b{color:var(--ink)}
+.step{font:700 11px "Space Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:18px 0 -4px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+h3{margin:0;font:700 12px "Space Mono",monospace;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stack{display:flex;flex-direction:column;gap:12px}
+.muted{color:var(--ink-dim)}
+label{display:block;font-size:12px;color:var(--ink-dim);margin-bottom:4px}
+input,textarea{width:100%;background:var(--inset);border:1px solid var(--line);color:var(--ink);font:inherit;padding:9px 11px;border-radius:9px}
+textarea{font-family:"Space Mono",monospace;font-size:12.5px;line-height:1.6;resize:vertical}
+input.filled{border-color:rgba(75,183,73,.55);background:rgba(75,183,73,.06)}
+.btn{background:var(--signal);border:0;color:#0b0a12;font:700 13px "DM Sans",system-ui,sans-serif;padding:9px 16px;border-radius:9px;cursor:pointer}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);font-weight:500}
+.btn.sm{font-size:12px;padding:6px 10px}
+.pill{font:400 10px "Space Mono",monospace;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink-faint);white-space:nowrap}
+.pill.est{border-color:var(--accent);color:#b3aaf5}
+.pill.ind{border-color:var(--signal);color:var(--signal)}
+.pill.err{border-color:var(--hot);color:var(--hot)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:transparent;border:0;color:var(--ink-dim);font:500 13px "DM Sans",system-ui,sans-serif;padding:8px 14px;cursor:pointer}
+.seg button.on.e{background:rgba(109,95,224,.22);color:var(--ink)}
+.seg button.on.i{background:rgba(75,183,73,.18);color:var(--ink)}
+.spot{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--inset)}
+.cover{width:84px;height:84px;border-radius:8px;flex:0 0 84px;background:linear-gradient(135deg,#6d5fe0,#1e1a3a 60%,#4bb749)}
+.cover.b{background:linear-gradient(160deg,#ff9a5a,#2a1430 70%)}
+.cover.c{background:linear-gradient(120deg,#2e2750,#57c2e6)}
+.cover.sm{width:40px;height:40px;flex-basis:40px;border-radius:6px}
+.meta{font:12px "Space Mono",monospace;color:var(--ink-dim)}
+.hint{font-size:11.5px;color:var(--ink-faint);margin-top:3px}
+.hint.ok{color:var(--signal)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font:400 9px "Space Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);padding:0 6px 8px}
+td{padding:9px 6px;border-top:1px solid var(--line);vertical-align:middle}
+.grp td{font:700 10px "Space Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);padding-top:16px;border-top:0}
+.x{color:var(--ink-faint);cursor:pointer}
+.phone{width:340px;max-width:100%;margin:0 auto;background:var(--bg);border:1px solid var(--line);border-radius:26px;padding:22px 18px}
+.ptitle{font:900 24px/1.1 "DM Sans",system-ui,sans-serif;margin:10px 0 2px}
+.pline{color:var(--ink-dim);font-size:14px}
+.opt{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:700px){.opt{grid-template-columns:1fr}}
+.callout{border-left:3px solid var(--accent);padding:6px 12px;color:var(--ink-dim);font-size:13px}
+</style></head><body><div class="wrap">
+
+<div class="note"><b>Mockup:</b> a new <b>Add from Spotify</b> box at the top of the "Build the next drop" card on the
+A&amp;R Daily console, plus the <b>Industry / Independent</b> split. Paste a Spotify track link and the title, artist,
+cover and play link fill in. You check them, then press Add. Covers and names are placeholders.</div>
+
+<!-- ============ 1. EMPTY ============ -->
+<div class="step">1 · Paste one link or many</div>
+<div class="card stack">
+  <div class="row" style="justify-content:space-between">
+    <h3>Build the next drop <span class="muted" style="letter-spacing:0;text-transform:none">· Daily Drop #96 · opens Tue Dec 8, 6:00 PM ET</span></h3>
+    <span class="pill">9 records</span>
+  </div>
+  <div>
+    <label>Add from Spotify <span class="muted">(one track link per line)</span></label>
+    <textarea rows="3" placeholder="https://open.spotify.com/track/…">https://open.spotify.com/track/0VMNMPA4aVx6NhEI7Xd2v0?si=120bf7f337c442bd</textarea>
+  </div>
+  <div class="row" style="justify-content:space-between">
+    <div class="row">
+      <span class="muted" style="font-size:12.5px">Add as</span>
+      <div class="seg"><button class="on e">Industry</button><button>Independent</button></div>
+    </div>
+    <button class="btn">Fetch from Spotify</button>
+  </div>
+  <div class="hint">Album and playlist links are refused. The <code>?si=</code> tracking part is dropped from the saved link.</div>
+</div>
+
+<!-- ============ 2. ONE LINK FETCHED ============ -->
+<div class="step">2 · One link: the form fills in</div>
+<div class="card stack">
+  <h3>Build the next drop</h3>
+  <div class="spot row" style="align-items:flex-start;gap:14px;flex-wrap:nowrap">
+    <div class="cover"></div>
+    <div style="flex:1;min-width:0">
+      <div class="row" style="gap:8px"><b style="font-size:16px">Midnight Freeway</b><span class="pill est">Industry</span></div>
+      <div class="muted">Major Artist feat. Guest Singer</div>
+      <div class="meta">Album: City Lights · released 2025-03-14 · 3:27 · explicit</div>
+      <div class="meta">ISRC USRC12500123</div>
+    </div>
+    <span class="hint ok" style="white-space:nowrap">✓ From Spotify</span>
+  </div>
+
+  <div class="row">
+    <div style="flex:2"><label>Record title</label><input class="filled" value="Midnight Freeway"></div>
+    <div style="flex:2"><label>Artist</label><input class="filled" value="Major Artist feat. Guest Singer"></div>
+  </div>
+  <div><label>Play link</label><input class="filled" value="https://open.spotify.com/track/0VMNMPA4aVx6NhEI7Xd2v0"></div>
+  <div class="row" style="align-items:flex-start">
+    <div style="flex:1"><label>Instagram</label><input class="filled" value="majorartist">
+      <div class="hint ok">Remembered from Nov 14 (Major Artist)</div></div>
+    <div style="flex:1"><label>Type</label>
+      <div class="seg"><button class="on e">Industry</button><button>Independent</button></div>
+      <div class="hint">Industry: no Track Report, no artist emails. Charts like any other record.</div></div>
+  </div>
+  <label class="row" style="gap:10px;align-items:flex-start;color:var(--ink);font-size:13.5px;margin:0">
+    <input type="checkbox" style="width:auto;margin-top:4px">
+    <span><b>Leave off the charts</b><br><span class="muted" style="font-size:12.5px">Rated and scored as normal, but never on the HOT 100, the Daily Countdown or the Top 8.
+    Off by default: every record charts unless you tick this.</span></span></label>
+  <div class="callout">Email, mobile and Support stay hidden for Industry records. They show again when you pick Independent.</div>
+  <div class="row">
+    <button class="btn">Add to the drop</button>
+    <button class="btn ghost sm">Clear</button>
+  </div>
+</div>
+
+<!-- ============ 3. MANY LINKS ============ -->
+<div class="step">3 · Many links: a checklist, then add them all</div>
+<div class="card stack">
+  <h3>From Spotify · 4 links</h3>
+  <table>
+    <tr><th></th><th>Record</th><th>Instagram</th><th>Type</th><th></th></tr>
+    <tr><td style="width:52px"><div class="cover sm"></div></td>
+      <td><b>Midnight Freeway</b><div class="muted" style="font-size:12.5px">Major Artist feat. Guest Singer · 3:27</div></td>
+      <td><input value="majorartist" class="filled" style="padding:5px 8px;font-size:12.5px"></td>
+      <td><span class="pill est">Industry</span></td><td class="x">✕</td></tr>
+    <tr><td><div class="cover sm b"></div></td>
+      <td><b>Gold Teeth</b><div class="muted" style="font-size:12.5px">Big Name · 2:58</div></td>
+      <td><input placeholder="handle" style="padding:5px 8px;font-size:12.5px"><div class="hint">New artist, type it once</div></td>
+      <td><span class="pill est">Industry</span></td><td class="x">✕</td></tr>
+    <tr><td><div class="cover sm c"></div></td>
+      <td><b>Slow Burn</b><div class="muted" style="font-size:12.5px">Local Talent · 3:41</div></td>
+      <td><input value="localtalent" class="filled" style="padding:5px 8px;font-size:12.5px"></td>
+      <td><span class="pill ind">Independent</span></td><td class="x">✕</td></tr>
+    <tr><td></td>
+      <td colspan="3"><span class="pill err">Not added</span> <span class="muted" style="font-size:12.5px">open.spotify.com/album/4xQ… is an album, not a track</span></td><td class="x">✕</td></tr>
+  </table>
+  <div class="row" style="justify-content:space-between">
+    <span class="muted" style="font-size:12.5px">Click a type pill to switch it. A record already in this drop is flagged, not added twice.</span>
+    <button class="btn">Add 3 to the drop</button>
+  </div>
+</div>
+
+<!-- ============ 4. THE QUEUE ============ -->
+<div class="step">4 · The queue counts both sides</div>
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <h3>Daily Drop #96 · 12 records</h3>
+    <span class="muted" style="font-size:12.5px"><span class="pill est">6 Industry</span> <span class="pill ind">6 Independent</span></span>
+  </div>
+  <div class="hint ok" style="margin-top:8px">✓ Even: every A&amp;R alternates the whole way through.</div>
+  <table style="margin-top:10px">
+    <tr><th>Record</th><th>Instagram</th><th>Type</th><th>Source</th><th></th></tr>
+    <tr><td><b>Midnight Freeway</b> · <span class="muted">Major Artist feat. Guest Singer</span></td><td class="muted">@majorartist</td><td><span class="pill est">Industry</span></td><td><span class="pill">Spotify</span></td><td class="x">✕</td></tr>
+    <tr><td><b>Slow Burn</b> · <span class="muted">Local Talent</span></td><td class="muted">@localtalent</td><td><span class="pill ind">Independent</span></td><td><span class="pill">Spotify</span></td><td class="x">✕</td></tr>
+    <tr><td><b>Paper Planes Home</b> · <span class="muted">June Avery</span></td><td class="muted">@juneavery</td><td><span class="pill ind">Independent</span></td><td><span class="pill">makinitmag.com</span></td><td class="x">✕</td></tr>
+    <tr><td colspan="5" class="muted" style="font-size:12.5px">… 9 more</td></tr>
+  </table>
+  <div class="callout" style="margin-top:14px;border-left-color:var(--hot)">
+    <b style="color:var(--ink)">When the counts aren't even</b>, the card says so before the drop opens, e.g.
+    <span style="color:var(--hot)">"4 Industry · 8 Independent: the 4 Industry are spread through the drop (every third record). Add 4 more to alternate one for one."</span>
+  </div>
+</div>
+
+<!-- ============ 5. WHAT THE A&R SEES ============ -->
+<div class="step">5 · What the A&amp;R gets on /daily: alternating, Industry first</div>
+<div class="card stack">
+  <h3>One A&amp;R's order</h3>
+  <div class="row" style="gap:6px">
+    <span class="pill est">1 E</span><span class="pill ind">2 I</span><span class="pill est">3 E</span><span class="pill ind">4 I</span>
+    <span class="pill est">5 E</span><span class="pill ind">6 I</span><span class="pill est">7 E</span><span class="pill ind">8 I</span>
+    <span class="pill est">9 E</span><span class="pill ind">10 I</span><span class="pill est">11 E</span><span class="pill ind">12 I</span>
+  </div>
+  <p class="muted" style="font-size:12.5px;margin:0">Each side is still shuffled per A&amp;R, so A&amp;R #1 might start on Midnight Freeway and A&amp;R #2 on Gold Teeth.
+  Only the pattern is fixed: Industry, Independent, Industry, Independent.</p>
+
+  <h3 style="margin-top:6px">Uneven day (4 E · 8 I): the smaller side is spread evenly</h3>
+  <div class="row" style="gap:6px">
+    <span class="pill est">E</span><span class="pill ind">I</span><span class="pill ind">I</span>
+    <span class="pill est">E</span><span class="pill ind">I</span><span class="pill ind">I</span>
+    <span class="pill est">E</span><span class="pill ind">I</span><span class="pill ind">I</span>
+    <span class="pill est">E</span><span class="pill ind">I</span><span class="pill ind">I</span>
+  </div>
+  <p class="muted" style="font-size:12.5px;margin:0">Decided: <b style="color:var(--ink)">spread evenly</b>, starting with Industry. The smaller side is spaced
+  through the whole drop, so the last records of a day are never all one side. Works the other way too (8 E · 4 I → E E I E E I …).</p>
+
+  <div class="phone" style="margin-top:6px">
+    <div class="meta">Record 1 of 12</div>
+    <div class="ptitle">Midnight Freeway</div>
+    <div class="pline">Major Artist feat. Guest Singer</div>
+    
+    <div style="margin-top:16px;height:46px;border:1px solid var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--signal);font-weight:700">Play on Spotify ↗</div>
+  </div>
+  <p class="muted" style="font-size:12.5px;margin:0;text-align:center">Decided: <b style="color:var(--ink)">rated blind</b>, so the Indie vs Industry Top 8 measures the music, not the label. The side is revealed with the results.</p>
+</div>
+
+<div class="note"><b>Rules in this version:</b> (1) Order alternates Industry / Independent, the smaller side spread evenly.
+(2) Every record charts (HOT 100, Daily Countdown, Top 8) unless "Leave off the charts" is ticked. (3) Industry records get no Track Report or artist emails.
+(4) No Indie / Industry label while rating. <b>Still open:</b> should makinitmag.com submissions send a Spotify link so their records fill the same way?
+The weekly graphic: <a style="color:var(--signal)" href="brand/indie-industry/top8.html">brand/indie-industry/top8.html</a>.</div>
+
+</div></body></html>

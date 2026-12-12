@@ -1,0 +1,26 @@
+// spotify.test.js — the link parser for the console's "Add from Spotify" box (pure).
+const sp = require('./spotify');
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ ' + name + (extra ? '  ' + extra : '')); } };
+const id = '0VMNMPA4aVx6NhEI7Xd2v0';
+const t = (x) => JSON.stringify(sp.parseTrackLink(x));
+ok('share link with ?si=', sp.parseTrackLink(`https://open.spotify.com/track/${id}?si=120bf7f337c442bd`).id === id, t(`https://open.spotify.com/track/${id}?si=x`));
+ok('localised link', sp.parseTrackLink(`https://open.spotify.com/intl-de/track/${id}`).id === id);
+ok('embed link', sp.parseTrackLink(`https://open.spotify.com/embed/track/${id}`).id === id);
+ok('no scheme', sp.parseTrackLink(`open.spotify.com/track/${id}`).id === id);
+ok('spotify:track: URI', sp.parseTrackLink(`spotify:track:${id}`).id === id);
+ok('bare id', sp.parseTrackLink(id).id === id);
+ok('album refused by name', /album, not a track/.test(sp.parseTrackLink(`https://open.spotify.com/album/${id}`).error || ''));
+ok('playlist refused by name', /playlist, not a track/.test(sp.parseTrackLink(`spotify:playlist:${id}`).error || ''));
+ok('short link explains what to do', /short link/.test(sp.parseTrackLink('https://spotify.link/abc123').error || ''));
+ok('other sites refused', /Not a Spotify link/.test(sp.parseTrackLink('https://youtube.com/watch?v=x').error || ''));
+ok('empty refused', !!sp.parseTrackLink('  ').error);
+ok('clean play link drops the tracking id', sp.trackUrl(id) === `https://open.spotify.com/track/${id}`);
+const shaped = sp.shapeTrack({ id, name: 'X', artists: [{ name: 'A' }, { name: 'B' }], album: { name: 'Al', images: [{ url: 's', width: 64 }, { url: 'b', width: 640 }] } });
+ok('artists joined, first one kept for the Instagram lookup, largest cover', shaped.artist === 'A, B' && shaped.primaryArtist === 'A' && shaped.coverUrl === 'b', JSON.stringify(shaped));
+const prev = [process.env.SPOTIFY_CLIENT_ID, process.env.SPOTIFY_CLIENT_SECRET];
+process.env.SPOTIFY_CLIENT_ID = ''; process.env.SPOTIFY_CLIENT_SECRET = '';
+ok('unconfigured without keys', sp.configured() === false);
+process.env.SPOTIFY_CLIENT_ID = prev[0] || ''; process.env.SPOTIFY_CLIENT_SECRET = prev[1] || '';
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
